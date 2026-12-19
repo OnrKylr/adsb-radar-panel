@@ -28,6 +28,8 @@ $Origin   = "http://localhost:$Port"
 
 $script:StartedAt = $null
 $script:Quit = $false
+$script:Wanted = $false        # true while the user wants the receiver running
+$script:LastWatch = Get-Date
 
 # Keys the panel may change, and the value format each one accepts
 $Allowed = [ordered]@{
@@ -99,6 +101,54 @@ function Write-Config($changes) {
   [IO.File]::WriteAllText($Cfg, ([string]::Join("`r`n", $out) + "`r`n"), $Utf8)
 }
 
+function Get-CfgValue([string]$key) {
+  foreach ($line in [IO.File]::ReadAllLines($Cfg, $Utf8)) {
+    $m = [regex]::Match($line, '^\s*' + [regex]::Escape($key) + '\s*=\s*([^#]*?)\s*(#.*)?$', 'IgnoreCase')
+    if ($m.Success) { return $m.Groups[1].Value }
+  }
+  return $null
+}
+
+function Get-WindowsLocation([int]$TimeoutMs = 8000) {
+  try {
+    Add-Type -AssemblyName System.Device
+    $w = New-Object System.Device.Location.GeoCoordinateWatcher
+    $w.Start()
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    while ($w.Status -ne 'Ready' -and $w.Permission -ne 'Denied' -and $sw.ElapsedMilliseconds -lt $TimeoutMs) { Start-Sleep -Milliseconds 250 }
+    $loc = $w.Position.Location
+    $w.Stop()
+    if ($loc -and -not $loc.IsUnknown) { return $loc }
+  } catch {}
+  return $null
+}
+
+# dump1090 quits by itself when every aircraft fails its distance check against "homepos"
+# (it assumes homepos is wrong). That happens on a fresh install where no position is set yet,
+# and also with "location = yes", because the check uses homepos, not the Windows location.
+# So before every start:
+#   - with Windows location enabled and no homepos, copy the Windows location into homepos;
+#   - with still no homepos, disable the distance check (max-distance = 0) instead of letting dump1090 quit;
+#   - once a homepos exists, restore the default distance check.
+function Sync-Home {
+  $inv = [Globalization.CultureInfo]::InvariantCulture
+  $hp = Get-CfgValue 'homepos'
+  $unset = (-not $hp) -or ($hp -match '^\s*-1(\.0+)?\s*,\s*-1(\.0+)?\s*$') -or ($hp -match '^\s*0(\.0+)?\s*,\s*0(\.0+)?\s*$')
+  $changes = [ordered]@{}
+  if ($unset -and (Get-CfgValue 'location') -match '^(yes|true)$') {
+    $loc = Get-WindowsLocation
+    if ($loc) {
+      $changes['homepos'] = $loc.Latitude.ToString('0.0000', $inv) + ',' + $loc.Longitude.ToString('0.0000', $inv)
+      $unset = $false
+      Write-Host 'Receiver position taken from the Windows location service.'
+    }
+  }
+  $md = Get-CfgValue 'max-distance'
+  if ($unset -and $md -ne '0') { $changes['max-distance'] = '0' }
+  elseif (-not $unset -and $md -eq '0') { $changes['max-distance'] = '500000' }
+  if ($changes.Count -gt 0) { Write-Config $changes }
+}
+
 function Get-Dump {
   @(Get-Process dump1090 -ErrorAction SilentlyContinue | Where-Object { $_.Path -and ($_.Path -ieq $Exe) })
 }
@@ -111,6 +161,8 @@ function Stop-Dump {
 
 function Start-Dump {
   Stop-Dump
+  $script:Wanted = $true
+  try { Sync-Home } catch { Write-Host ("Could not check the receiver position: " + $_.Exception.Message) }
   Start-Sleep -Milliseconds 500   # give the USB device time to be released
   if (Test-Path $ErrLog) { Remove-Item $ErrLog -Force -ErrorAction SilentlyContinue }
   # stdout (every decoded message) is discarded; stderr is kept for error reporting
@@ -234,8 +286,9 @@ function Invoke-Request($ctx) {
       }
       '/api/restart' { Start-Dump; Send-Json $ctx 200 (Get-Status); return }
       '/api/start'   { Start-Dump; Send-Json $ctx 200 (Get-Status); return }
-      '/api/stop'    { Stop-Dump;  Send-Json $ctx 200 (Get-Status); return }
+      '/api/stop'    { $script:Wanted = $false; Stop-Dump;  Send-Json $ctx 200 (Get-Status); return }
       '/api/shutdown' {
+        $script:Wanted = $false
         Stop-Dump
         Send-Json $ctx 200 @{ ok = $true }
         $script:Quit = $true
@@ -281,7 +334,16 @@ if ($OpenBrowser) { Start-Process "http://localhost:$Port" }
 try {
   while (-not $script:Quit) {
     $ar = $listener.BeginGetContext($null, $null)
-    while (-not $ar.AsyncWaitHandle.WaitOne(300)) { }
+    while (-not $ar.AsyncWaitHandle.WaitOne(300)) {
+      # Watchdog: restart dump1090 if it exits unexpectedly (at most once a minute)
+      if (((Get-Date) - $script:LastWatch).TotalSeconds -ge 10) {
+        $script:LastWatch = Get-Date
+        if ($script:Wanted -and (Get-Dump).Count -eq 0 -and $script:StartedAt -and ((Get-Date) - $script:StartedAt).TotalSeconds -ge 60) {
+          Write-Host ("[{0:HH:mm:ss}] dump1090 stopped unexpectedly; restarting it." -f (Get-Date))
+          Start-Dump
+        }
+      }
+    }
     $ctx = $listener.EndGetContext($ar)
     try { Invoke-Request $ctx }
     catch {

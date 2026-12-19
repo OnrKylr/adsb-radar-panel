@@ -148,6 +148,10 @@ Another program (SDR#, SDR++, a second copy of dump1090…) is using the dongle,
 - Indoors, reception can be very limited. Move the antenna to a window and raise the gain a step.
 - Very low message rates (0–2 per second) usually mean an antenna or driver problem.
 
+**The receiver stops by itself after a minute or so**
+dump1090 quits when every aircraft looks impossibly far from the receiver position, assuming the position is wrong.
+The panel prevents this (it copies the Windows location into the settings file, relaxes the check while no position is set, and restarts the receiver if it exits unexpectedly), but if it keeps happening, double-check your coordinates in **Settings → Location** (latitude first, then longitude; west and south are negative).
+
 **Aircraft are in the wrong place**
 Your location is wrong or still at the default. Set it in **Settings → Location**.
 
