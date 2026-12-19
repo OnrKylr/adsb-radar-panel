@@ -6,8 +6,8 @@ ADS-B Radar Panel is a friendly, all-in-one web panel for [Dump1090 for Windows]
 It installs the decoder for you, starts it in the background, and gives you a dark radar display with a map,
 live statistics and a settings screen, so you never have to edit a config file.
 
-![ADS-B Radar Panel in demo mode](docs/screenshot.jpg)
-<sub>Screenshot taken in demo mode (simulated aircraft around London).</sub>
+![ADS-B Radar Panel showing live traffic around Istanbul](docs/screenshot.png)
+<sub>Live reception near Istanbul with an RTL-SDR Blog V4 dongle. No hardware? Try the [demo mode](#try-it-without-hardware).</sub>
 
 ## Features
 
