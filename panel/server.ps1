@@ -109,18 +109,31 @@ function Get-CfgValue([string]$key) {
   return $null
 }
 
+# Asks the Windows Location service for the current position.
+# Returns @{ loc = GeoCoordinate or $null; reason = 'ok' | 'denied' | 'unavailable' }
 function Get-WindowsLocation([int]$TimeoutMs = 8000) {
   try {
     Add-Type -AssemblyName System.Device
-    $w = New-Object System.Device.Location.GeoCoordinateWatcher
+    $w = New-Object System.Device.Location.GeoCoordinateWatcher([System.Device.Location.GeoPositionAccuracy]::High)
     $w.Start()
     $sw = [Diagnostics.Stopwatch]::StartNew()
     while ($w.Status -ne 'Ready' -and $w.Permission -ne 'Denied' -and $sw.ElapsedMilliseconds -lt $TimeoutMs) { Start-Sleep -Milliseconds 250 }
     $loc = $w.Position.Location
+    $denied = $w.Permission -eq 'Denied'
     $w.Stop()
-    if ($loc -and -not $loc.IsUnknown) { return $loc }
+    if ($loc -and -not $loc.IsUnknown) { return @{ loc = $loc; reason = 'ok' } }
+    if ($denied) { return @{ loc = $null; reason = 'denied' } }
   } catch {}
-  return $null
+  return @{ loc = $null; reason = 'unavailable' }
+}
+
+function Read-LatLon($req) {
+  $inv = [Globalization.CultureInfo]::InvariantCulture
+  $lat = 0.0; $lon = 0.0
+  if (-not [double]::TryParse([string]$req.QueryString['lat'], [Globalization.NumberStyles]::Float, $inv, [ref]$lat) -or
+      -not [double]::TryParse([string]$req.QueryString['lon'], [Globalization.NumberStyles]::Float, $inv, [ref]$lon) -or
+      [math]::Abs($lat) -gt 90 -or [math]::Abs($lon) -gt 180) { return $null }
+  return @($lat, $lon)
 }
 
 # dump1090 quits by itself when every aircraft fails its distance check against "homepos"
@@ -136,7 +149,7 @@ function Sync-Home {
   $unset = (-not $hp) -or ($hp -match '^\s*-1(\.0+)?\s*,\s*-1(\.0+)?\s*$') -or ($hp -match '^\s*0(\.0+)?\s*,\s*0(\.0+)?\s*$')
   $changes = [ordered]@{}
   if ($unset -and (Get-CfgValue 'location') -match '^(yes|true)$') {
-    $loc = Get-WindowsLocation
+    $loc = (Get-WindowsLocation).loc
     if ($loc) {
       $changes['homepos'] = $loc.Latitude.ToString('0.0000', $inv) + ',' + $loc.Longitude.ToString('0.0000', $inv)
       $unset = $false
@@ -249,12 +262,14 @@ function Invoke-Request($ctx) {
       }
       '/api/status' { Send-Json $ctx 200 (Get-Status); return }
       '/api/navdata' {
-        $inv = [Globalization.CultureInfo]::InvariantCulture
-        $lat = 0.0; $lon = 0.0
-        if (-not [double]::TryParse([string]$req.QueryString['lat'], [Globalization.NumberStyles]::Float, $inv, [ref]$lat) -or
-            -not [double]::TryParse([string]$req.QueryString['lon'], [Globalization.NumberStyles]::Float, $inv, [ref]$lon) -or
-            [math]::Abs($lat) -gt 90 -or [math]::Abs($lon) -gt 180) { Send-Json $ctx 400 @{ error = 'bad-position' }; return }
-        Send-Bytes $ctx 200 ($Utf8.GetBytes([AdsbLookup]::NavData($lat, $lon, 450))) 'application/json; charset=utf-8'; return
+        $p = Read-LatLon $req
+        if (-not $p) { Send-Json $ctx 400 @{ error = 'bad-position' }; return }
+        Send-Bytes $ctx 200 ($Utf8.GetBytes([AdsbLookup]::NavData($p[0], $p[1], 450))) 'application/json; charset=utf-8'; return
+      }
+      '/api/place' {
+        $p = Read-LatLon $req
+        if (-not $p) { Send-Json $ctx 400 @{ error = 'bad-position' }; return }
+        Send-Bytes $ctx 200 ($Utf8.GetBytes([AdsbLookup]::Place($p[0], $p[1]))) 'application/json; charset=utf-8'; return
       }
     }
     Send-Json $ctx 404 @{ error = 'not-found' }; return
@@ -284,6 +299,21 @@ function Invoke-Request($ctx) {
         try { $out = [AdsbLookup]::Lookup($body) } catch { Send-Json $ctx 400 @{ error = 'bad-request' }; return }
         Send-Bytes $ctx 200 ($Utf8.GetBytes($out)) 'application/json; charset=utf-8'; return
       }
+      '/api/locate' {
+        # Take the position from the Windows Location service and save it as the receiver position
+        $r = Get-WindowsLocation 10000
+        if (-not $r.loc) { Send-Json $ctx 200 @{ ok = $false; reason = $r.reason }; return }
+        $inv = [Globalization.CultureInfo]::InvariantCulture
+        Write-Config ([ordered]@{
+          'homepos'  = $r.loc.Latitude.ToString('0.0000', $inv) + ',' + $r.loc.Longitude.ToString('0.0000', $inv)
+          'location' = 'yes'
+        })
+        Write-Host ("[{0:HH:mm:ss}] Receiver position set from the Windows location service." -f (Get-Date))
+        Start-Dump
+        $acc = $null
+        if (-not [double]::IsNaN($r.loc.HorizontalAccuracy)) { $acc = [math]::Round($r.loc.HorizontalAccuracy) }
+        Send-Json $ctx 200 @{ ok = $true; accuracy = $acc; status = (Get-Status) }; return
+      }
       '/api/restart' { Start-Dump; Send-Json $ctx 200 (Get-Status); return }
       '/api/start'   { Start-Dump; Send-Json $ctx 200 (Get-Status); return }
       '/api/stop'    { $script:Wanted = $false; Stop-Dump;  Send-Json $ctx 200 (Get-Status); return }
@@ -308,7 +338,7 @@ if (-not (Test-Path $Exe) -or -not (Test-Path $Cfg)) {
 }
 
 # Aircraft / route / airline / navaid lookup service (local database + adsbdb.com + OurAirports, cached)
-Add-Type -Path (Join-Path $PanelDir 'lookup.cs') -ReferencedAssemblies System.Web.Extensions
+Add-Type -Path (Join-Path $PanelDir 'lookup.cs') -ReferencedAssemblies System.Web.Extensions, System.IO.Compression, System.IO.Compression.FileSystem
 [AdsbLookup]::Start((Join-Path $DumpDir 'aircraft-database.csv'), (Join-Path $CacheDir 'lookup-cache.tsv'))
 [AdsbLookup]::StartNav($CacheDir)
 

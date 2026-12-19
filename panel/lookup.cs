@@ -2,6 +2,7 @@
 //  - Offline source: the OpenSky aircraft database that dump1090 downloads (aircraft-database.csv)
 //  - Online source (optional): api.adsbdb.com (free, no API key)
 //  - Navaids and airports: OurAirports open data (public domain)
+//  - Station (town) name: GeoNames cities1000 (CC BY 4.0), looked up offline
 // Online lookups run in the background on a single thread, rate-limited,
 // and results are cached on disk so the same aircraft is never asked twice.
 // Compiled at runtime by Windows PowerShell 5.1 Add-Type (C# 5 syntax).
@@ -418,8 +419,73 @@ public static class AdsbLookup
         double v; return double.TryParse(s, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out v) ? v : double.NaN;
     }
 
+    // ---------------- Place names (GeoNames cities1000, CC BY 4.0) ----------------
+    // Used to name the station after the nearest town. Looked up offline: coordinates never leave the computer.
+    static volatile double[] PlLat, PlLon;
+    static volatile string[] PlName, PlCc;
+
+    static void LoadPlaces()
+    {
+        string zp = EnsureFile("cities1000.zip", "https://download.geonames.org/export/dump/cities1000.zip");
+        if (zp == null) return;
+        var la = new List<double>(160000); var lo = new List<double>(160000);
+        var nm = new List<string>(160000); var cc = new List<string>(160000);
+        using (var z = System.IO.Compression.ZipFile.OpenRead(zp))
+        {
+            var entry = z.GetEntry("cities1000.txt");
+            if (entry == null) return;
+            using (var sr = new StreamReader(entry.Open(), Encoding.UTF8))
+            {
+                string line;
+                while ((line = sr.ReadLine()) != null)
+                {
+                    // geonameid, name, asciiname, alternatenames, lat, lon, class, code, country, ...
+                    var f = line.Split('\t');
+                    if (f.Length < 9 || f[6] != "P") continue;
+                    string code = f[7];
+                    if (code == "PPLX" || code == "PPLH" || code == "PPLQ" || code == "PPLW" || code == "PPLCH") continue;
+                    double a = Num(f[4]), b = Num(f[5]);
+                    if (double.IsNaN(a) || double.IsNaN(b)) continue;
+                    la.Add(a); lo.Add(b); nm.Add(f[1]); cc.Add(f[8]);
+                }
+            }
+        }
+        PlName = nm.ToArray(); PlCc = cc.ToArray(); PlLon = lo.ToArray(); PlLat = la.ToArray();
+    }
+
+    static Dictionary<string, object> PlaceNear(double lat, double lon)
+    {
+        var pla = PlLat; var plo = PlLon; var pn = PlName; var pc = PlCc;
+        if (pla == null || plo == null || pn == null || pc == null) return null;
+        int best = -1; double bd = double.MaxValue;
+        double cosLat = Math.Cos(lat * Math.PI / 180);
+        for (int i = 0; i < pla.Length; i++)
+        {
+            double dy = pla[i] - lat;
+            if (dy > 1 || dy < -1) continue;              // quick reject (~110 km)
+            double dx = (plo[i] - lon) * cosLat;
+            double d = dx * dx + dy * dy;
+            if (d < bd) { bd = d; best = i; }
+        }
+        if (best < 0) return null;
+        double km = Km(lat, lon, pla[best], plo[best]);
+        if (km > 50) return null;
+        var r = new Dictionary<string, object>();
+        r["name"] = pn[best]; r["cc"] = pc[best]; r["km"] = Math.Round(km, 1);
+        return r;
+    }
+
+    public static string Place(double lat, double lon)
+    {
+        var res = new Dictionary<string, object>();
+        res["place"] = PlaceNear(lat, lon);
+        res["ready"] = PlLat != null;
+        return new JavaScriptSerializer().Serialize(res);
+    }
+
     static void NavLoad()
     {
+        try { LoadPlaces(); } catch (Exception e) { LastError = "places: " + e.Message; }
         try
         {
             string np = EnsureFile("navaids.csv", "https://davidmegginson.github.io/ourairports-data/navaids.csv");
@@ -467,7 +533,7 @@ public static class AdsbLookup
                 }
                 Airports = list;
             }
-            NavStatus = (Navaids != null && Airports != null) ? "ready" : "incomplete";
+            NavStatus = (Navaids != null && Airports != null && PlLat != null) ? "ready" : "incomplete";
         }
         catch (Exception e) { NavStatus = "error"; LastError = "navdata: " + e.Message; }
     }
@@ -487,6 +553,7 @@ public static class AdsbLookup
         if (n != null) foreach (var d in n) if (Km(lat, lon, (double)d["lat"], (double)d["lon"]) <= radiusKm) na.Add(d);
         if (a != null) foreach (var d in a) if (Km(lat, lon, (double)d["lat"], (double)d["lon"]) <= radiusKm) ap.Add(d);
         res["navaids"] = na; res["airports"] = ap; res["status"] = NavStatus;
+        res["place"] = PlaceNear(lat, lon);
         var js = new JavaScriptSerializer(); js.MaxJsonLength = 8 * 1024 * 1024;
         return js.Serialize(res);
     }

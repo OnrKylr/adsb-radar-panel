@@ -40,10 +40,19 @@ live statistics and a settings screen, so you never have to edit a config file.
 3. **Double-click `Start-ADSB-Radar.bat`.**
    On the first run it downloads Dump1090 and the aircraft database (about 120 MB in total) and offers to create a desktop shortcut.
    Then the panel opens in your browser at **http://localhost:8090**.
-4. **Set your location**: the panel shows a blue banner asking for it. Click **Open settings**, enter your latitude and longitude (or press *Get location from browser*), then **Apply and restart**.
-   A rough position (a few hundred metres) is fine. It is needed to decode aircraft positions and to centre the radar.
+4. **Location**: the panel first tries the Windows location service. If Windows cannot provide a position (it is turned off, or your desktop PC has no Wi-Fi), a window asks for your coordinates.
+   Paste them from Google Maps (right-click your home and click the numbers at the top of the menu), and the panel shows which town that is so you can double-check.
+   The station is then named after the nearest town automatically.
 
 That's it. Aircraft should start to appear within a few seconds if any are in range.
+
+### Why an accurate location matters
+
+- **Aircraft positions.** Aircraft send their position in a compressed form (CPR) that dump1090 decodes relative to your receiver. With a wrong location, aircraft are drawn in the wrong place or discarded as impossible.
+- **Receiver stability.** If every aircraft looks impossibly far away, dump1090 assumes the location is wrong and stops receiving.
+- **Everything on screen.** Distances, bearings, range rings, the coverage outline, nearby airports and beacons, and the station name are all calculated from it.
+
+Within a few hundred metres is accurate enough; it does not need to be your exact address. You can change it any time in **Settings → Location**.
 
 > **Keep the small "ADS-B Radar Panel" console window open** while you use the panel (it starts minimised when you use the desktop shortcut). Closing it stops the receiver.
 > You can also shut everything down from **Settings → Shut down panel**.
@@ -94,9 +103,9 @@ Open **⚙ Settings** in the top-right corner.
 | Sample rate | 2.4 MS/s is recommended. |
 | Sideband calibration | Improves image rejection on R820T/R828D tuners. Optional. |
 | Bias-T | Powers an LNA or active antenna through the coax. **Only enable it if you have one.** |
-| Location | Your receiver's position, or use the Windows location service. |
+| Location | Your receiver's position, or use the Windows location service. The station name follows it. |
 
-**Display** (stored in your browser, applied instantly): station name, units (aviation or metric), background map, map brightness, trail length, which layers to show, online aircraft lookups, and resetting the coverage outline.
+**Display** (stored in your browser, applied instantly): units (aviation or metric), background map, map brightness, trail length, which layers to show, online aircraft lookups, and resetting the coverage outline.
 
 ### Tips for better reception
 
@@ -130,6 +139,7 @@ Open **⚙ Settings** in the top-right corner.
 | Registrations and types (offline) | [OpenSky Network](https://opensky-network.org) aircraft database, downloaded by Dump1090 | Always |
 | Registrations, types, routes, airline names, photos | [adsbdb.com](https://www.adsbdb.com) | Only when *Settings → Aircraft info → Look up online* is on (default). Only the aircraft's ICAO code and callsign are sent; the service sees your IP address. Results are cached for days, so each aircraft is looked up once. |
 | Airports and radio beacons | [OurAirports](https://ourairports.com) open data (public domain) | Downloaded once to `panel\cache` and refreshed monthly |
+| Station (town) name | [GeoNames](https://www.geonames.org) `cities1000` dataset ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)) | Downloaded once to `panel\cache` and refreshed monthly. The nearest town is looked up on your computer; your coordinates are not sent anywhere. |
 | Background map | [Esri World Dark Gray Canvas](https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer) (Esri, HERE, Garmin, © OpenStreetMap contributors) | When the map is on. Please respect [Esri's terms of use](https://www.esri.com/en-us/legal/terms/full-master-agreement); turn the map off in Settings if they do not fit your use. |
 | Aircraft photos | [airport-data.com](https://www.airport-data.com), via adsbdb.com | Only for aircraft that have a photo there |
 
@@ -174,7 +184,7 @@ Shut down the panel, then delete the folder. If you created the desktop shortcut
 ## Credits
 
 - [Dump1090 for Windows](https://github.com/gvanem/Dump1090) by Gisle Vanem and contributors: the ADS-B decoder doing the real work.
-- [OpenSky Network](https://opensky-network.org) aircraft database, [adsbdb.com](https://www.adsbdb.com), [OurAirports](https://ourairports.com) and [Esri](https://www.esri.com) map tiles.
+- [OpenSky Network](https://opensky-network.org) aircraft database, [adsbdb.com](https://www.adsbdb.com), [OurAirports](https://ourairports.com), [GeoNames](https://www.geonames.org) and [Esri](https://www.esri.com) map tiles.
 
 This project is not affiliated with any of them.
 

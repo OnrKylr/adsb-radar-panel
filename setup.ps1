@@ -80,8 +80,8 @@ if ((Test-Path $Cfg) -and -not $Force) {
   if (-not (Test-Path $base)) { throw "dump1090.cfg not found in $DumpDir" }
   $text = [IO.File]::ReadAllText($base, $Utf8)
   $set = [ordered]@{
-    'homepos'  = '-1,-1          # Your receiver position "lat,lon". Set it from the panel (Settings > Location).'
-    'location' = 'no             # "yes" = use the Windows Location service instead.'
+    'homepos'  = '-1,-1          # Your receiver position "lat,lon". Filled in from Windows location or the panel.'
+    'location' = 'yes            # Try the Windows Location service first; the panel asks for coordinates if it is unavailable.'
     'gain'     = '40.2           # Tuner gain in dB. Adjust from the panel; the panel suggests a value.'
   }
   foreach ($k in $set.Keys) {
@@ -159,5 +159,5 @@ if ($create) {
 
 Write-Host ''
 Write-Host '  Setup complete. Start the panel with Start-ADSB-Radar.bat (or the desktop shortcut).' -ForegroundColor Green
-Write-Host '  On first start, open Settings in the panel and set your receiver location.'
+Write-Host '  On first start the panel uses your Windows location, or asks you for your coordinates.'
 Write-Host ''

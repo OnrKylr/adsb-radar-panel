@@ -154,6 +154,28 @@ td .muted{color:var(--text2)}
 .warnbox{font-size:12px;color:var(--text2);border-left:2px solid var(--warn);padding:4px 0 4px 10px;margin:4px 0 0}
 hr{border:0;border-top:1px solid var(--border);margin:20px 0 0}
 
+/* Location dialog */
+.modal-scrim{position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:40;display:flex;align-items:center;justify-content:center;padding:16px}
+.modal{background:var(--surface);border:1px solid var(--border);border-radius:14px;width:min(620px,100%);max-height:calc(100vh - 32px);
+  overflow-y:auto;padding:22px 24px;box-shadow:0 20px 60px rgba(0,0,0,.6)}
+.modal h2{margin:0 0 6px;font-size:20px}
+.modal .lead{margin:0 0 14px;color:var(--text2)}
+.why{background:var(--surface2);border-left:3px solid var(--blue);border-radius:8px;padding:10px 14px;margin:0 0 16px;font-size:13px}
+.why b{display:block;margin-bottom:4px}
+.why ul{margin:4px 0 6px;padding-left:18px}
+.why li{margin:3px 0;color:var(--text2)}
+.why li strong{color:var(--text);font-weight:600}
+.why p{margin:6px 0 0;color:var(--text2)}
+.step{margin:14px 0}
+.step .lbl{font-weight:600;margin-bottom:6px}
+.step input[type=text]{width:100%;background:var(--surface2);border:1px solid var(--border);border-radius:8px;padding:9px 10px;font-size:15px}
+.step .help{color:var(--text2);font-size:12px;margin-top:6px}
+.or{display:flex;align-items:center;gap:10px;color:var(--text2);font-size:12px;margin:16px 0}
+.or::before,.or::after{content:"";flex:1;border-top:1px solid var(--border)}
+.place-preview{font-size:13px;margin-top:8px;min-height:18px;display:flex;gap:6px}
+.place-preview.ok .ico{color:var(--good)} .place-preview.warn .ico{color:var(--warn)} .place-preview.bad .ico{color:var(--crit)}
+.fine{color:var(--text2);font-size:12px;margin:16px 0 0}
+
 .tip{position:fixed;z-index:30;pointer-events:none;background:#262626;border:1px solid var(--border);
   border-radius:8px;padding:8px 10px;font-size:12px;box-shadow:0 6px 18px rgba(0,0,0,.45);max-width:280px}
 .tip b{font-size:13px}
@@ -200,7 +222,7 @@ hr{border:0;border-top:1px solid var(--border);margin:20px 0 0}
       <span class="key" id="navKey"><svg width="14" height="14" viewBox="-7 -7 14 14" aria-hidden="true"><polygon points="5.2,3 0,6 -5.2,3 -5.2,-3 0,-6 5.2,-3" fill="none" stroke="#9887ef" stroke-width="1.5"/></svg>VOR/NDB</span>
       <span id="outside" class="key"></span>
       <div class="range-ctl" id="rangeCtl" role="group" aria-label="Radar range"></div>
-      <span class="attrib" id="attrib">Map: Powered by <a href="https://www.esri.com" target="_blank" rel="noopener">Esri</a> (Esri, HERE, Garmin, © OpenStreetMap contributors) · Navaids &amp; airports: <a href="https://ourairports.com" target="_blank" rel="noopener">OurAirports</a></span>
+      <span class="attrib" id="attrib">Map: Powered by <a href="https://www.esri.com" target="_blank" rel="noopener">Esri</a> (Esri, HERE, Garmin, © OpenStreetMap contributors) · Navaids &amp; airports: <a href="https://ourairports.com" target="_blank" rel="noopener">OurAirports</a> · Place names: <a href="https://www.geonames.org" target="_blank" rel="noopener">GeoNames</a> (CC BY 4.0)</span>
     </div>
   </section>
 
@@ -298,11 +320,19 @@ hr{border:0;border-top:1px solid var(--border);margin:20px 0 0}
     </div>
 
     <h2>Location</h2>
-    <p class="sub">Used to decode aircraft positions and as the centre of the radar.</p>
+    <p class="sub">Aircraft positions are decoded relative to this point, and distances, bearings, the coverage outline and the station name all depend on it. Within a few hundred metres is accurate enough.</p>
+    <div class="field">
+      <span>Station</span>
+      <div id="stationInfo" style="color:var(--text)">–</div>
+    </div>
     <div class="field">
       <label for="f-loc">Windows location</label>
       <label class="switch"><input type="checkbox" id="f-loc"> Use automatically</label>
-      <div class="help">Requires Settings &gt; Privacy &gt; Location to be allowed for desktop apps. When on, the coordinates below are only a fallback.</div>
+      <div class="help">Requires Settings &gt; Privacy &amp; security &gt; Location, with access allowed for desktop apps.</div>
+    </div>
+    <div class="field">
+      <span></span>
+      <button class="btn" type="button" id="btnWinLoc">Use Windows location now</button>
     </div>
     <div class="field">
       <label for="f-lat">Latitude</label>
@@ -333,10 +363,6 @@ hr{border:0;border-top:1px solid var(--border);margin:20px 0 0}
 
   <h2>Display</h2>
   <p class="sub">Applied immediately and remembered in this browser.</p>
-  <div class="field">
-    <label for="v-site">Station name</label>
-    <input type="text" id="v-site" maxlength="30" placeholder="e.g. Home">
-  </div>
   <div class="field">
     <label for="v-units">Units</label>
     <select id="v-units"><option value="aero">Aviation (ft, kt, NM)</option><option value="metric">Metric (m, km/h, km)</option></select>
@@ -382,6 +408,44 @@ hr{border:0;border-top:1px solid var(--border);margin:20px 0 0}
   <button class="btn danger" type="button" id="btnShutdown">Shut down panel</button>
 </aside>
 
+<div class="modal-scrim" id="locModal" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="locTitle">
+    <h2 id="locTitle">Where is your receiver?</h2>
+    <p class="lead" id="locLead">The panel needs your antenna's location before it can show aircraft.</p>
+
+    <div class="why">
+      <b>Why an accurate location matters</b>
+      <ul>
+        <li><strong>Aircraft positions.</strong> Aircraft send their position in a compressed form that dump1090 decodes relative to your receiver. With a wrong location, aircraft are drawn in the wrong place or discarded as impossible.</li>
+        <li><strong>Receiver stability.</strong> If every aircraft looks impossibly far away, dump1090 assumes the location is wrong and stops receiving.</li>
+        <li><strong>Everything on screen.</strong> Distances, bearings, range rings, the coverage outline, nearby airports and beacons, and the station name are all calculated from it.</li>
+      </ul>
+      <p>Within a few hundred metres is accurate enough; it does not need to be your exact address.</p>
+    </div>
+
+    <div class="step">
+      <div class="lbl">Option 1: use the Windows location service</div>
+      <button class="btn" type="button" id="mWin">Use Windows location</button>
+      <div class="place-preview" id="mWinMsg" role="status"></div>
+    </div>
+
+    <div class="or">or</div>
+
+    <div class="step">
+      <div class="lbl"><label for="mCoords">Option 2: enter your coordinates</label></div>
+      <input type="text" id="mCoords" placeholder="latitude, longitude   e.g. 51.4700, -0.4543" autocomplete="off" spellcheck="false">
+      <div class="help">In Google Maps, right-click where your antenna is and click the numbers at the top of the menu to copy them, then paste them here. Latitude comes first; south and west are negative.</div>
+      <div class="place-preview" id="mPreview" role="status"></div>
+      <div class="actions">
+        <button class="btn primary" type="button" id="mSave" disabled>Save location</button>
+        <button class="btn" type="button" id="mBrowser">Get from browser</button>
+      </div>
+    </div>
+
+    <p class="fine">Your location is saved only in <code>dump1090\adsb.cfg</code> on this computer and is never uploaded. The town name is looked up offline. Map images for your area are downloaded from Esri.</p>
+  </div>
+</div>
+
 <div class="tip" id="tip" hidden></div>
 
 <script>
@@ -423,7 +487,7 @@ const CARD = ['N','NE','E','SE','S','SW','W','NW'];
 const DEG = Math.PI / 180;
 
 /* ---------- State ---------- */
-const VIEW_DEFAULT = {site:'', units:'aero', trail:120, labels:true, rings:true, cov:true, apt:true, sweep:true, range:100,
+const VIEW_DEFAULT = {units:'aero', trail:120, labels:true, rings:true, cov:true, apt:true, sweep:true, range:100,
   online:true, map:'esri', mapAlpha:0.85, nav:true, tuner:'r820t'};
 const S = {
   home: null,
@@ -436,7 +500,9 @@ const S = {
   far: null,
   selected: null,
   sort: {k:'dist', dir:1},
-  view: Object.assign({}, VIEW_DEFAULT, DEMO ? {site:'Demo'} : loadJSON('adsb.view', {})),
+  view: Object.assign({}, VIEW_DEFAULT, DEMO ? {} : loadJSON('adsb.view', {})),
+  place: null,          // nearest town to the receiver, e.g. {name:'Stanwell', cc:'GB', km:2.4}
+  loaded: {status:false, receiver:false},
   status: null, server: true, feed: true,
   formDirty: false,
   hits: [], hoverHex: null,
@@ -445,6 +511,7 @@ const S = {
 if (!S.cov || S.cov.length !== 36) S.cov = Array.from({length:36}, () => ({d:0}));
 if (!['esri', 'esri_nolabels', 'off'].includes(S.view.map)) S.view.map = 'esri';
 if (!TUNER_GAINS[S.view.tuner]) S.view.tuner = 'r820t';
+delete S.view.site;   // the station name now comes from the receiver location
 
 function loadJSON(k, d){ try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch(e){ return d; } }
 function saveView(){ if (!DEMO) localStorage.setItem('adsb.view', JSON.stringify(S.view)); }
@@ -628,6 +695,8 @@ async function pollNav(){
   try {
     const d = await getJSON(`/api/navdata?lat=${S.home.lat}&lon=${S.home.lon}`);
     S.nav = {navaids: d.navaids || [], airports: d.airports || [], status: d.status, at: key};
+    S.place = d.place || null;
+    renderStation();
   } catch(e){}
 }
 
@@ -644,16 +713,20 @@ async function pollReceiver(){
     const r = await getJSON('/data/receiver.json');
     if (typeof r.lat === 'number' && typeof r.lon === 'number' && !(r.lat === -1 && r.lon === -1) && !(r.lat === 0 && r.lon === 0)) h = {lat:r.lat, lon:r.lon};
   } catch(e){}
+  const before = S.home ? S.home.lat + ',' + S.home.lon : '';
   S.home = h || homeFromConfig();
+  S.loaded.receiver = true;
+  if ((S.home ? S.home.lat + ',' + S.home.lon : '') !== before){ S.place = null; S.nav.status = null; renderStation(); pollNav(); }
+  renderLocModal();
 }
 
 async function pollStatus(){
   if (DEMO){ renderStatus(); renderBanner(); return; }
   try {
     S.status = await getJSON('/api/status');
-    S.server = true;
+    S.server = true; S.loaded.status = true;
   } catch(e){ S.server = false; S.status = null; }
-  renderStatus(); renderBanner();
+  renderStatus(); renderBanner(); renderLocModal();
   if (!S.formDirty) fillForm();
 }
 
@@ -687,12 +760,6 @@ function renderBanner(){
   else if (S.status && !S.status.running && S.status.deviceBusy){ msg = '<b>The SDR dongle could not be opened.</b> Another program (SDR#, SDR++…) may be using it, or the WinUSB driver is not installed. Close the other program and try again.'; action = 'retry'; }
   else if (S.status && !S.status.running){ msg = '<b>Receiver stopped.</b> No aircraft data is coming in.'; action = 'start'; }
   else if (S.status && S.status.running && !S.feed){ msg = '<b>dump1090 is not providing data yet.</b> On the very first start it downloads its database first; restart if this does not clear within a minute.'; }
-  else if (S.status && S.status.running && !S.home && !(S.status.config && (S.status.config.location === 'yes'))){
-    msg = '<b>Set your receiver location.</b> Aircraft positions are decoded relative to it and the radar is centred on it.'; info = true; action = 'settings';
-  }
-  else if (S.status && S.status.running && !S.home){
-    msg = '<b>Waiting for the Windows location service.</b> If it is turned off, enter your coordinates in Settings instead.'; info = true; action = 'settings';
-  }
   b.hidden = !msg; b.classList.toggle('info', info);
   btn.hidden = !action;
   btn.dataset.action = action || '';
@@ -1415,7 +1482,7 @@ $('#rxForm').addEventListener('submit', async e => {
     const names = Object.keys(ch).map(k => FIELD_NAMES[k] || k).join(', ');
     if (S.status.running) setMsg('ok', '\u2713', `Saved (${esc(names)}). The receiver is running with the new settings.`);
     else setMsg('bad', '\u25B2', `Saved (${esc(names)}), but the receiver did not start.` + (S.status.deviceBusy ? ' Another program may be using the dongle.' : ''));
-    if (ch.homepos || ch.location){ S.home = null; S.nav.status = null; setTimeout(pollReceiver, 2500); }
+    if (ch.homepos || ch.location) setTimeout(pollReceiver, 2500);
   } catch(err){
     const d = err.data || {};
     if (d.error === 'invalid') setMsg('bad', '\u25B2', `Invalid value: ${esc(FIELD_NAMES[d.field] || d.field)}.`);
@@ -1458,26 +1525,141 @@ $('#btnShutdown').onclick = async () => {
   document.body.innerHTML = '<p style="padding:40px;color:#9c9c9c">The panel has been shut down. You can close this tab.</p>';
 };
 
+/* ---------- Station name and location dialog ---------- */
+// The station is named after the nearest town to the receiver (offline GeoNames lookup on the server).
+function renderStation(){
+  const p = S.place, name = p ? p.name : '';
+  const sn = $('#siteName');
+  sn.textContent = name ? '· ' + name : '';
+  sn.title = p ? `${p.name}, ${p.cc}` : '';
+  document.title = 'ADS-B Radar' + (name ? ' · ' + name : '');
+  const si = $('#stationInfo');
+  if (!si) return;
+  if (!S.home) si.textContent = 'No location set';
+  else if (p) si.textContent = `${p.name}, ${p.cc}` + (p.km >= 1 ? ` (receiver ${fmtDist(p.km)} from the town centre)` : '');
+  else si.textContent = S.nav.status === 'ready' ? 'No town within 50 km' : 'Looking up the nearest town…';
+}
+
+function renderLocModal(){
+  const need = !DEMO && S.server && S.loaded.status && S.loaded.receiver && !S.home;
+  const m = $('#locModal');
+  if (need && m.hidden){
+    const c = S.status && S.status.config;
+    $('#locLead').textContent = c && c.location === 'yes'
+      ? 'The Windows location service did not provide a position. Please try it again or enter your antenna\u2019s location below; the panel cannot show aircraft without it.'
+      : 'The panel needs your antenna\u2019s location before it can show aircraft.';
+    m.hidden = false;
+    setTimeout(() => $('#mCoords').focus(), 50);
+  } else if (!need && !m.hidden){
+    m.hidden = true;
+  }
+}
+
+function setNote(el, cls, ico, text){ el.className = 'place-preview ' + cls; el.innerHTML = text ? `<span class="ico">${ico}</span><span>${text}</span>` : ''; }
+
+// Accepts "51.4700, -0.4543", "51.47 -0.4543", "51.4700° N, 0.4543° W" and similar.
+function parseCoords(t){
+  t = (t || '').trim();
+  if (!t) return {empty:true};
+  const nums = t.match(/[-+]?\d+(?:\.\d+)?/g);
+  if (!nums || nums.length !== 2) return {error:'Enter two numbers: latitude, then longitude.'};
+  let lat = parseFloat(nums[0]), lon = parseFloat(nums[1]);
+  const parts = t.split(/[,;\s]+(?=[-+]?\d)/);
+  if (parts.length >= 2){
+    if (/\bS\b|S\s*$/i.test(parts[0].replace(/[\d.\s°'"+-]/g, ' '))) lat = -Math.abs(lat);
+    if (/\bW\b|W\s*$/i.test(parts.slice(1).join(' ').replace(/[\d.\s°'"+-]/g, ' '))) lon = -Math.abs(lon);
+  }
+  if (Math.abs(lat) > 90 || Math.abs(lon) > 180) return {error:'Latitude must be between \u221290 and 90, and longitude between \u2212180 and 180. Did you swap them?'};
+  if ((lat === 0 && lon === 0) || (lat === -1 && lon === -1)) return {error:'That is a placeholder, not a real location. Enter where your antenna is.'};
+  return {lat, lon};
+}
+
+let previewTimer = 0;
+$('#mCoords').addEventListener('input', () => {
+  clearTimeout(previewTimer);
+  const c = parseCoords($('#mCoords').value), el = $('#mPreview');
+  $('#mSave').disabled = !(c && c.lat != null);
+  if (c.empty){ setNote(el, '', '', ''); return; }
+  if (c.error){ setNote(el, 'bad', '\u25B2', esc(c.error)); return; }
+  setNote(el, 'ok', '\u25CF', 'Checking…');
+  previewTimer = setTimeout(async () => {
+    try {
+      const r = await getJSON(`/api/place?lat=${c.lat}&lon=${c.lon}`);
+      if (r.place) setNote(el, 'ok', '\u2713', `${nf1.format(c.lat)}, ${nf1.format(c.lon)} is near <b>${esc(r.place.name)}, ${esc(r.place.cc)}</b>. If that is not where your antenna is, check the numbers.`);
+      else if (!r.ready) setNote(el, 'ok', '\u2713', 'The coordinates look valid.');
+      else setNote(el, 'warn', '\u25B2', 'There is no town within 50 km of this point. Double-check the numbers (latitude comes first).');
+    } catch(e){ setNote(el, 'ok', '\u2713', 'The coordinates look valid.'); }
+  }, 400);
+});
+$('#mCoords').addEventListener('keydown', e => { if (e.key === 'Enter' && !$('#mSave').disabled) $('#mSave').click(); });
+
+$('#mSave').onclick = async () => {
+  const c = parseCoords($('#mCoords').value), el = $('#mPreview'), btn = $('#mSave');
+  if (!c || c.lat == null) return;
+  btn.disabled = true;
+  setNote(el, 'ok', '\u25CF', 'Saving the location and restarting the receiver…');
+  try {
+    S.status = await post('/api/config', {homepos: c.lat.toFixed(4) + ',' + c.lon.toFixed(4), location: 'no'});
+    fillForm(); renderStatus(); renderBanner();
+    await pollReceiver();
+    if (!S.home) setNote(el, 'warn', '\u25B2', 'Saved. Waiting for the receiver to pick it up…');
+  } catch(err){
+    setNote(el, 'bad', '\u25B2', 'Could not save the location: ' + esc(err.message));
+  } finally { btn.disabled = false; }
+};
+
+$('#mBrowser').onclick = () => {
+  const el = $('#mPreview');
+  if (!navigator.geolocation){ setNote(el, 'bad', '\u25B2', 'This browser cannot provide a location.'); return; }
+  setNote(el, 'ok', '\u25CF', 'Asking the browser for your location…');
+  navigator.geolocation.getCurrentPosition(p => {
+    $('#mCoords').value = p.coords.latitude.toFixed(4) + ', ' + p.coords.longitude.toFixed(4);
+    $('#mCoords').dispatchEvent(new Event('input'));
+  }, err => setNote(el, 'bad', '\u25B2', 'The browser could not get a location: ' + esc(err.message)), {enableHighAccuracy:true, timeout:15000});
+};
+
+async function useWindowsLocation(report, btn){
+  btn.disabled = true;
+  report('ok', '\u25CF', 'Asking Windows for your location (this can take up to 10 seconds)…');
+  try {
+    const r = await post('/api/locate');
+    if (r.ok){
+      S.status = r.status; fillForm(); renderStatus(); renderBanner();
+      report('ok', '\u2713', 'Location found' + (r.accuracy ? ` (accurate to about ${nf0.format(r.accuracy)} m)` : '') + '. The receiver has been restarted.');
+      await pollReceiver();
+    } else if (r.reason === 'denied'){
+      report('bad', '\u25B2', 'Windows location is turned off for desktop apps. Turn on <b>Settings &gt; Privacy &amp; security &gt; Location</b>, including <b>Let desktop apps access your location</b>, and try again, or enter your coordinates instead.');
+    } else {
+      report('bad', '\u25B2', 'Windows could not determine a position (common on desktop PCs without Wi-Fi). Please enter your coordinates instead.');
+    }
+  } catch(e){ report('bad', '\u25B2', 'Failed: ' + esc(e.message)); }
+  finally { btn.disabled = false; }
+}
+$('#mWin').onclick = () => useWindowsLocation((c, i, t) => setNote($('#mWinMsg'), c, i, t), $('#mWin'));
+$('#btnWinLoc').onclick = () => {
+  if (DEMO){ setMsg('ok', '\u2713', 'Demo mode: settings are not saved.'); return; }
+  useWindowsLocation((c, i, t) => setMsg(c === 'ok' && i === '\u25CF' ? 'busy' : c, i, t), $('#btnWinLoc'));
+};
+
 /* Display settings */
 function fillView(){
   const v = S.view;
-  $('#v-site').value = v.site; $('#v-units').value = v.units; $('#v-trail').value = String(v.trail);
+  $('#v-units').value = v.units; $('#v-trail').value = String(v.trail);
   $('#v-labels').checked = v.labels; $('#v-rings').checked = v.rings; $('#v-cov').checked = v.cov; $('#v-apt').checked = v.apt; $('#v-sweep').checked = v.sweep;
   $('#v-online').checked = v.online; renderService();
   $('#v-nav').checked = v.nav; $('#v-map').value = v.map; $('#v-mapAlpha').value = String(v.mapAlpha);
   $('#v-tuner').value = v.tuner;
 }
 function applyView(){
-  $('#siteName').textContent = S.view.site ? '· ' + S.view.site : '';
+  renderStation();
   $('#attrib').hidden = S.view.map === 'off' && !S.view.nav && !S.view.apt;
   $('#navKey').hidden = !S.view.nav;
-  document.title = 'ADS-B Radar' + (S.view.site ? ' · ' + S.view.site : '');
   renderRangeCtl(); renderSide();
 }
-[['#v-site','site','value'],['#v-units','units','value'],['#v-trail','trail','num'],['#v-labels','labels','checked'],['#v-rings','rings','checked'],
+[['#v-units','units','value'],['#v-trail','trail','num'],['#v-labels','labels','checked'],['#v-rings','rings','checked'],
  ['#v-cov','cov','checked'],['#v-apt','apt','checked'],['#v-sweep','sweep','checked'],['#v-online','online','checked'],
  ['#v-nav','nav','checked'],['#v-map','map','value'],['#v-mapAlpha','mapAlpha','num'],['#v-tuner','tuner','value']].forEach(([sel, key, kind]) => {
-  $(sel).addEventListener(sel === '#v-site' || sel === '#v-mapAlpha' ? 'input' : 'change', e => {
+  $(sel).addEventListener(sel === '#v-mapAlpha' ? 'input' : 'change', e => {
     S.view[key] = kind === 'checked' ? e.target.checked : kind === 'num' ? +e.target.value : e.target.value;
     if (key === 'units') snapRange();
     if (key === 'tuner'){ const g = parseFloat($('#f-gain').value); setGainOption(g); $('#f-gain').value = isFinite(g) ? g.toFixed(1) : '40.2'; }
@@ -1535,6 +1717,7 @@ const Demo = (() => {
   };
   function init(){
     S.home = {...HOME};
+    S.place = {name:'London Heathrow', cc:'GB', km:0};
     S.status = {running:true, deviceBusy:false, config:{gain:'40.2', agc:'false', 'rtlsdr-ppm':'0', samplerate:'2.4M', 'rtlsdr-calibrate':'false', 'bias-t':'false', location:'no', homepos:'51.4700,-0.4543'}};
     planes = F.map(f => { const p = {f}; reset(p, f); return p; });
     // A plausible (simulated) coverage outline so the demo does not start empty
