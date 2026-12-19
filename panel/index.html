@@ -1,0 +1,1608 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ADS-B Radar</title>
+<style>
+:root{
+  color-scheme:dark;
+  --page:#0b0b0b; --surface:#191919; --surface2:#222222; --surface3:#2a2a2a;
+  --text:#efefef; --text2:#9c9c9c; --grid:#303030; --axis:#474747;
+  --border:rgba(255,255,255,.10);
+  --blue:#338ced; --aqua:#00a888;
+  --good:#0aac23; --warn:#fbb315; --crit:#dc3c3d;
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0;height:100%;background:var(--page);color:var(--text);
+  font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif}
+button,select,input{font:inherit;color:inherit}
+a{color:var(--blue)}
+.num{font-variant-numeric:tabular-nums}
+
+/* Top bar */
+.top{display:flex;align-items:center;gap:16px;height:52px;padding:0 16px;
+  background:var(--surface);border-bottom:1px solid var(--border)}
+.brand{font-weight:600;font-size:15px;display:flex;align-items:center;gap:8px;white-space:nowrap}
+.brand .site{color:var(--text2);font-weight:400}
+.status{display:flex;align-items:center;gap:8px;padding:4px 10px;border-radius:999px;
+  background:var(--surface2);border:1px solid var(--border);font-size:13px;white-space:nowrap}
+.status .ico{font-size:11px;line-height:1}
+.status.ok .ico{color:var(--good)} .status.warn .ico{color:var(--warn)} .status.bad .ico{color:var(--crit)}
+.status.demo .ico{color:var(--blue)}
+.spacer{flex:1}
+#clock{color:var(--text2);font-variant-numeric:tabular-nums}
+.btn{background:var(--surface2);border:1px solid var(--border);border-radius:8px;padding:6px 12px;
+  cursor:pointer;text-decoration:none;color:var(--text);white-space:nowrap}
+.btn:hover{background:var(--surface3)}
+.btn.primary{background:var(--blue);border-color:var(--blue);color:#fff}
+.btn.primary:hover{filter:brightness(1.1)}
+.btn.danger{border-color:rgba(220,60,61,.5)}
+.btn:disabled{opacity:.5;cursor:default}
+
+.banner{margin:12px 16px 0;padding:10px 14px;border-radius:10px;border:1px solid rgba(220,60,61,.45);
+  background:rgba(220,60,61,.10);display:flex;gap:12px;align-items:center}
+.banner.info{border-color:rgba(51,140,237,.45);background:rgba(51,140,237,.10)}
+.banner.info .ico{color:var(--blue)}
+.banner b{color:var(--text)}
+.banner .ico{color:var(--crit)}
+
+/* Layout */
+.layout{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(400px,1fr);gap:16px;
+  padding:16px;height:calc(100vh - 52px)}
+.layout.with-banner{height:calc(100vh - 52px - 58px)}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:14px 16px}
+.card h3{margin:0;font-size:14px;font-weight:600}
+.card .sub{margin:2px 0 10px;color:var(--text2);font-size:12px}
+.radar-card{display:flex;flex-direction:column;min-height:0;padding:12px}
+.radar-wrap{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;position:relative}
+#radar{display:block;cursor:crosshair}
+.radar-foot{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center;color:var(--text2);font-size:12px;padding-top:8px}
+.key{display:inline-flex;align-items:center;gap:6px}
+.sw{display:inline-block;width:14px;height:0;border-top:2px solid var(--blue)}
+.sw.dot{width:8px;height:8px;border:0;border-radius:50%;background:var(--text)}
+.sw.sel{width:8px;height:8px;border:0;border-radius:50%;background:var(--blue)}
+.sw.apt{width:7px;height:7px;border:1.5px solid var(--text2);border-radius:1px}
+.range-ctl{margin-left:auto;display:flex;gap:4px}
+.range-ctl button{padding:2px 8px;font-size:12px}
+.range-ctl button[aria-pressed="true"]{background:var(--blue);border-color:var(--blue);color:#fff}
+.attrib{flex-basis:100%;order:10;font-size:11px;color:var(--text2)}
+.attrib a{color:var(--text2)}
+
+.side{overflow-y:auto;min-height:0;display:flex;flex-direction:column;gap:16px;padding-right:2px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+.tile{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:12px 14px;min-width:0}
+.tile .label{color:var(--text2);font-size:12px}
+.tile .value{font-size:26px;font-weight:600;margin-top:2px;white-space:nowrap}
+.tile .note{color:var(--text2);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px}
+svg.chart{display:block;width:100%;height:140px;overflow:visible}
+.hint{margin:8px 0 0;font-size:12px;color:var(--text2);display:flex;gap:6px;align-items:flex-start}
+.hint .ico{flex:none}
+.hint.warn .ico{color:var(--warn)} .hint.ok .ico{color:var(--good)} .hint.info .ico{color:var(--blue)}
+
+/* Aircraft detail card */
+.detail-head{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.detail-head .cs{font-size:22px;font-weight:600}
+.detail-head .al{color:var(--text2)}
+.detail-head .tag{font-size:11px;color:var(--text2);border:1px solid var(--border);border-radius:999px;padding:1px 8px}
+.detail-top{display:flex;gap:14px;align-items:flex-start}
+.detail-main{flex:1;min-width:0}
+.plane-line{color:var(--text2);font-size:13px;margin-top:4px}
+.route{display:flex;align-items:center;gap:12px;margin-top:10px;padding:8px 12px;background:var(--surface2);border-radius:8px;width:fit-content;max-width:100%}
+.route .ap .code{font-size:18px;font-weight:600}
+.route .ap .nm{font-size:12px;color:var(--text2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:160px}
+.route .arrow{color:var(--text2);font-size:18px}
+.photo{flex:none;display:block;border-radius:8px;overflow:hidden;border:1px solid var(--border)}
+.photo img{display:block;width:150px;height:100px;object-fit:cover}
+.detail-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px 14px;margin-top:10px}
+.detail-grid .k{color:var(--text2);font-size:12px}
+.detail-grid .v{font-size:15px;font-variant-numeric:tabular-nums}
+.detail-actions{display:flex;gap:8px;margin-top:12px;align-items:center}
+.emerg{display:inline-flex;gap:6px;align-items:center;padding:2px 8px;border-radius:6px;
+  background:rgba(220,60,61,.15);border:1px solid rgba(220,60,61,.5);font-size:12px}
+.emerg .ico{color:var(--crit)}
+.empty{color:var(--text2);font-size:13px;padding:6px 0}
+
+/* Airline bars */
+.bars{display:flex;flex-direction:column;gap:6px}
+.bar-row{display:grid;grid-template-columns:150px minmax(0,1fr);gap:10px;align-items:center;font-size:13px;cursor:default}
+.bar-row .name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bar-row .name .code{color:var(--text2);margin-left:4px;font-size:12px}
+.bar-track{display:flex;align-items:center;gap:6px;height:18px}
+.bar-fill{height:14px;background:var(--blue);border-radius:0 4px 4px 0;min-width:2px}
+.bar-row .val{font-variant-numeric:tabular-nums;color:var(--text)}
+.bar-row:hover .bar-fill{filter:brightness(1.2)}
+
+/* Aircraft table */
+.table-wrap{max-height:340px;overflow:auto;margin:0 -4px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{position:sticky;top:0;background:var(--surface);color:var(--text2);font-weight:500;text-align:right;
+  padding:6px 8px;border-bottom:1px solid var(--axis);cursor:pointer;user-select:none;white-space:nowrap}
+th:first-child,td:first-child,th:nth-child(2),td:nth-child(2),th:nth-child(3),td:nth-child(3),th:nth-child(4),td:nth-child(4){text-align:left}
+th[aria-sort="ascending"]::after{content:" \25B2";font-size:9px}
+th[aria-sort="descending"]::after{content:" \25BC";font-size:9px}
+td{padding:6px 8px;border-bottom:1px solid var(--grid);text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+tbody tr{cursor:pointer}
+tbody tr:hover{background:var(--surface2)}
+tbody tr.sel{background:rgba(51,140,237,.16)}
+tbody tr.stale td{color:var(--text2)}
+td .muted{color:var(--text2)}
+
+/* Settings drawer */
+.scrim{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:20}
+.drawer{position:fixed;top:0;right:0;bottom:0;width:440px;max-width:100vw;background:var(--surface);
+  border-left:1px solid var(--border);z-index:21;overflow-y:auto;padding:16px 20px 28px}
+.drawer h2{font-size:15px;margin:22px 0 2px}
+.drawer h2:first-of-type{margin-top:6px}
+.drawer .sub{color:var(--text2);font-size:12px;margin:0 0 12px}
+.drawer-head{display:flex;align-items:center;justify-content:space-between}
+.drawer-head h1{font-size:17px;margin:0}
+.field{display:grid;grid-template-columns:150px minmax(0,1fr);gap:4px 12px;align-items:center;margin:10px 0}
+.field label{color:var(--text)}
+.field .help{grid-column:2;color:var(--text2);font-size:12px}
+.field select,.field input[type=number],.field input[type=text]{background:var(--surface2);border:1px solid var(--border);
+  border-radius:8px;padding:6px 8px;width:100%}
+.field .inline{display:flex;gap:8px;align-items:center}
+.switch{display:inline-flex;align-items:center;gap:8px;cursor:pointer}
+.switch input{width:16px;height:16px;accent-color:var(--blue)}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+.msg{margin-top:10px;font-size:13px;min-height:18px;display:flex;gap:6px}
+.msg.ok .ico{color:var(--good)} .msg.bad .ico{color:var(--crit)} .msg.busy .ico{color:var(--blue)}
+.field .warnbox{grid-column:2}
+.warnbox{font-size:12px;color:var(--text2);border-left:2px solid var(--warn);padding:4px 0 4px 10px;margin:4px 0 0}
+hr{border:0;border-top:1px solid var(--border);margin:20px 0 0}
+
+.tip{position:fixed;z-index:30;pointer-events:none;background:#262626;border:1px solid var(--border);
+  border-radius:8px;padding:8px 10px;font-size:12px;box-shadow:0 6px 18px rgba(0,0,0,.45);max-width:280px}
+.tip b{font-size:13px}
+.tip .row{display:flex;justify-content:space-between;gap:16px;color:var(--text2)}
+.tip .row span:last-child{color:var(--text);font-variant-numeric:tabular-nums}
+
+@media (max-width:900px){
+  .layout,.layout.with-banner{grid-template-columns:1fr;height:auto}
+  .radar-card{height:min(92vw,720px)}
+  .side{overflow:visible}
+}
+@media (max-width:640px){
+  .tiles{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .grid2{grid-template-columns:1fr}
+  .detail-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #clock{display:none}
+}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span aria-hidden="true">&#9678;</span> ADS-B Radar <span class="site" id="siteName"></span></div>
+  <div class="status" id="status" role="status"><span class="ico" id="statusIco">&#9679;</span><span id="statusText">Connecting…</span></div>
+  <div class="spacer"></div>
+  <span id="clock"></span>
+  <a class="btn" id="dumpMap" href="http://localhost:8080" target="_blank" rel="noopener">dump1090 map</a>
+  <button class="btn" id="openSettings" type="button">&#9881; Settings</button>
+</header>
+
+<div class="banner" id="banner" hidden>
+  <span class="ico" aria-hidden="true">&#9650;</span>
+  <div id="bannerText" style="flex:1"></div>
+  <button class="btn" id="bannerBtn" type="button">Restart receiver</button>
+</div>
+
+<main class="layout" id="layout">
+  <section class="card radar-card" aria-label="Radar display">
+    <div class="radar-wrap" id="radarWrap"><canvas id="radar" aria-label="Radar display centred on the receiver"></canvas></div>
+    <div class="radar-foot">
+      <span class="key"><span class="sw dot"></span>Aircraft</span>
+      <span class="key"><span class="sw sel"></span>Selected</span>
+      <span class="key"><span class="sw"></span>Coverage</span>
+      <span class="key"><span class="sw apt"></span>Airport</span>
+      <span class="key" id="navKey"><svg width="14" height="14" viewBox="-7 -7 14 14" aria-hidden="true"><polygon points="5.2,3 0,6 -5.2,3 -5.2,-3 0,-6 5.2,-3" fill="none" stroke="#9887ef" stroke-width="1.5"/></svg>VOR/NDB</span>
+      <span id="outside" class="key"></span>
+      <div class="range-ctl" id="rangeCtl" role="group" aria-label="Radar range"></div>
+      <span class="attrib" id="attrib">Map: Powered by <a href="https://www.esri.com" target="_blank" rel="noopener">Esri</a> (Esri, HERE, Garmin, © OpenStreetMap contributors) · Navaids &amp; airports: <a href="https://ourairports.com" target="_blank" rel="noopener">OurAirports</a></span>
+    </div>
+  </section>
+
+  <section class="side">
+    <div class="tiles">
+      <div class="tile"><div class="label">Aircraft</div><div class="value" id="tCount">–</div><div class="note" id="tCountNote">&nbsp;</div></div>
+      <div class="tile"><div class="label">Messages / s</div><div class="value" id="tRate">–</div><div class="note" id="tRateNote">&nbsp;</div></div>
+      <div class="tile"><div class="label">Farthest (session)</div><div class="value" id="tFar">–</div><div class="note" id="tFarNote">&nbsp;</div></div>
+      <div class="tile"><div class="label">Strongest signal</div><div class="value" id="tRssi">–</div><div class="note" id="tRssiNote">&nbsp;</div></div>
+    </div>
+
+    <div class="card" id="detail" aria-live="polite"></div>
+
+    <div class="grid2">
+      <div class="card">
+        <h3>Message rate</h3>
+        <p class="sub">Last 2 minutes, messages per second</p>
+        <svg class="chart" id="rateChart" role="img" aria-label="Message rate chart"></svg>
+      </div>
+      <div class="card">
+        <h3>Signal strength</h3>
+        <p class="sub">Latest signal level of each aircraft (dBFS)</p>
+        <svg class="chart" id="rssiChart" role="img" aria-label="Signal strength distribution"></svg>
+        <p class="hint" id="gainHint"></p>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>Airlines</h3>
+      <p class="sub">Aircraft in view, by callsign</p>
+      <div class="bars" id="airlines"></div>
+    </div>
+
+    <div class="card">
+      <h3>Aircraft</h3>
+      <p class="sub">Click a row to select the aircraft on the radar</p>
+      <div class="table-wrap">
+        <table id="acTable">
+          <thead><tr>
+            <th data-k="flight">Callsign</th><th data-k="type">Type</th><th data-k="route">Route</th><th data-k="airline">Airline</th><th data-k="alt">Altitude</th>
+            <th data-k="gs">Speed</th><th data-k="dist">Distance</th><th data-k="brg">Bearing</th>
+            <th data-k="rssi">Signal</th><th data-k="seen">Seen</th>
+          </tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+</main>
+
+<div class="scrim" id="scrim" hidden></div>
+<aside class="drawer" id="drawer" hidden aria-label="Settings">
+  <div class="drawer-head"><h1>Settings</h1><button class="btn" id="closeSettings" type="button" aria-label="Close">&#10005;</button></div>
+
+  <form id="rxForm" autocomplete="off">
+    <h2>Receiver</h2>
+    <p class="sub">Applying saves dump1090\adsb.cfg and restarts the receiver for a couple of seconds.</p>
+
+    <div class="field">
+      <label for="v-tuner">Tuner</label>
+      <select id="v-tuner">
+        <option value="r820t">R820T / R820T2 (most RTL-SDR dongles)</option>
+        <option value="r828d">R828D (RTL-SDR Blog V4)</option>
+      </select>
+      <div class="help">Only changes the list of gain steps below.</div>
+    </div>
+    <div class="field">
+      <label for="f-gain">Gain</label>
+      <select id="f-gain"></select>
+      <div class="help" id="gainHint2"></div>
+    </div>
+    <div class="field">
+      <label for="f-agc">Digital AGC</label>
+      <label class="switch"><input type="checkbox" id="f-agc"> On</label>
+      <div class="help">Usually best left off; a fixed gain gives better results.</div>
+    </div>
+    <div class="field">
+      <label for="f-ppm">Frequency correction</label>
+      <div class="inline"><input type="number" id="f-ppm" min="-200" max="200" step="1" style="width:100px"> <span style="color:var(--text2)">ppm</span></div>
+      <div class="help">Leave at 0 for dongles with a TCXO (e.g. RTL-SDR Blog V3/V4).</div>
+    </div>
+    <div class="field">
+      <label for="f-samplerate">Sample rate</label>
+      <select id="f-samplerate"><option value="2.4M">2.4 MS/s (recommended)</option><option value="2M">2 MS/s</option></select>
+    </div>
+    <div class="field">
+      <label for="f-cal">Sideband calibration</label>
+      <label class="switch"><input type="checkbox" id="f-cal"> On</label>
+      <div class="help">Improves image rejection on R820T / R828D tuners.</div>
+    </div>
+    <div class="field">
+      <label for="f-biast">Bias-T (antenna power)</label>
+      <label class="switch"><input type="checkbox" id="f-biast"> On</label>
+      <div class="warnbox">Only turn this on if you use an external LNA or an active antenna. Keep it off with a plain antenna.</div>
+    </div>
+
+    <h2>Location</h2>
+    <p class="sub">Used to decode aircraft positions and as the centre of the radar.</p>
+    <div class="field">
+      <label for="f-loc">Windows location</label>
+      <label class="switch"><input type="checkbox" id="f-loc"> Use automatically</label>
+      <div class="help">Requires Settings &gt; Privacy &gt; Location to be allowed for desktop apps. When on, the coordinates below are only a fallback.</div>
+    </div>
+    <div class="field">
+      <label for="f-lat">Latitude</label>
+      <input type="number" id="f-lat" step="0.0001" min="-90" max="90" placeholder="e.g. 51.4700">
+    </div>
+    <div class="field">
+      <label for="f-lon">Longitude</label>
+      <input type="number" id="f-lon" step="0.0001" min="-180" max="180" placeholder="e.g. -0.4543">
+    </div>
+    <div class="field">
+      <span></span>
+      <button class="btn" type="button" id="btnGeo">Get location from browser</button>
+      <div class="help">Or right-click your house in Google Maps and click the coordinates to copy them. A few hundred metres of error is fine.</div>
+    </div>
+
+    <div class="actions">
+      <button class="btn primary" type="submit" id="btnApply">Apply and restart</button>
+      <button class="btn" type="button" id="btnRevert">Undo changes</button>
+    </div>
+    <div class="msg" id="rxMsg" role="status"></div>
+  </form>
+
+  <div class="actions">
+    <button class="btn" type="button" id="btnRestart">Restart receiver</button>
+    <button class="btn" type="button" id="btnStop">Stop receiver</button>
+  </div>
+  <p class="sub" style="margin-top:6px">To use the dongle in another program (SDR#, SDR++…), just stop the receiver; the panel can stay open.</p>
+
+  <h2>Display</h2>
+  <p class="sub">Applied immediately and remembered in this browser.</p>
+  <div class="field">
+    <label for="v-site">Station name</label>
+    <input type="text" id="v-site" maxlength="30" placeholder="e.g. Home">
+  </div>
+  <div class="field">
+    <label for="v-units">Units</label>
+    <select id="v-units"><option value="aero">Aviation (ft, kt, NM)</option><option value="metric">Metric (m, km/h, km)</option></select>
+  </div>
+  <div class="field">
+    <label for="v-map">Background map</label>
+    <select id="v-map"><option value="esri">Dark, with place names</option><option value="esri_nolabels">Dark, no labels</option><option value="off">Off</option></select>
+  </div>
+  <div class="field">
+    <label for="v-mapAlpha">Map brightness</label>
+    <input type="range" id="v-mapAlpha" min="0.2" max="1" step="0.05" style="accent-color:var(--blue)">
+  </div>
+  <div class="field">
+    <label for="v-trail">Trail length</label>
+    <select id="v-trail"><option value="0">Off</option><option value="30">30 s</option><option value="60">1 min</option><option value="120">2 min</option><option value="300">5 min</option></select>
+  </div>
+  <div class="field">
+    <span>Show on radar</span>
+    <div style="display:flex;flex-direction:column;gap:6px">
+      <label class="switch"><input type="checkbox" id="v-labels"> Aircraft labels</label>
+      <label class="switch"><input type="checkbox" id="v-rings"> Range rings</label>
+      <label class="switch"><input type="checkbox" id="v-cov"> Coverage outline</label>
+      <label class="switch"><input type="checkbox" id="v-apt"> Airports</label>
+      <label class="switch"><input type="checkbox" id="v-nav"> VOR / DME / NDB beacons</label>
+      <label class="switch"><input type="checkbox" id="v-sweep"> Sweep animation</label>
+    </div>
+  </div>
+  <div class="field">
+    <label for="v-online">Aircraft info</label>
+    <label class="switch"><input type="checkbox" id="v-online"> Look up online (adsbdb.com)</label>
+    <div class="help">Registration, aircraft type, route, airline name and photo. Only the aircraft's ICAO code and callsign are sent to adsbdb.com, which will see your IP address. When off, only the offline database on this computer is used.</div>
+    <div class="help" id="svcInfo"></div>
+  </div>
+  <div class="field">
+    <span>Coverage data</span>
+    <button class="btn" type="button" id="btnCovReset">Reset</button>
+    <div class="help">The farthest aircraft seen in every 10° direction is recorded. Reset it after moving your antenna.</div>
+  </div>
+
+  <hr>
+  <h2>Panel</h2>
+  <p class="sub">Shutting down the panel also stops the receiver. Start it again with Start-ADSB-Radar.bat.</p>
+  <button class="btn danger" type="button" id="btnShutdown">Shut down panel</button>
+</aside>
+
+<div class="tip" id="tip" hidden></div>
+
+<script>
+"use strict";
+/* =====================================================================
+   ADS-B Radar Panel
+   Talks to the local helper server (panel/server.ps1).
+   Open with ?demo to preview with simulated aircraft and no hardware.
+   ===================================================================== */
+
+/* ---------- Constants ---------- */
+const DEMO = new URLSearchParams(location.search).has('demo');
+const TUNER_GAINS = {
+  r820t: [0.0, 0.9, 1.4, 2.7, 3.7, 7.7, 8.7, 12.5, 14.4, 15.7, 16.6, 19.7, 20.7, 22.9, 25.4, 28.0, 29.7, 32.8, 33.8, 36.4, 37.2, 38.6, 40.2, 42.1, 43.4, 43.9, 44.5, 48.0, 49.6],
+  r828d: [0.0, 3.4, 6.8, 10.2, 13.7, 17.1, 20.7, 24.0, 27.8, 31.2, 34.6, 38.2, 41.6, 45.3, 48.8, 52.7],
+};
+const gains = () => TUNER_GAINS[S.view.tuner] || TUNER_GAINS.r820t;
+const RANGES_KM = [25, 50, 100, 150, 200, 300];
+const RANGES_NM = [15, 25, 50, 100, 150, 200];
+// Hand-checked airline names take priority over online data (ICAO codes are sometimes reassigned).
+const AIRLINES = {
+  AAL:'American Airlines', ABY:'Air Arabia', ACA:'Air Canada', AEE:'Aegean Airlines', AFL:'Aeroflot', AFR:'Air France',
+  AHY:'Azerbaijan Airlines', AIC:'Air India', ANA:'All Nippon Airways', ASL:'Air Serbia', AUA:'Austrian Airlines',
+  AZA:'ITA Airways', BAW:'British Airways', BEL:'Brussels Airlines', BTI:'airBaltic', CAI:'Corendon Airlines',
+  CCA:'Air China', CES:'China Eastern', CFG:'Condor', CLX:'Cargolux', CPA:'Cathay Pacific', CSN:'China Southern',
+  CTN:'Croatia Airlines', DAL:'Delta Air Lines', DLH:'Lufthansa', EIN:'Aer Lingus', ELY:'El Al', ETD:'Etihad Airways',
+  ETH:'Ethiopian Airlines', EWG:'Eurowings', EXS:'Jet2', EZS:'easyJet Switzerland', EZY:'easyJet', FDB:'flydubai',
+  FDX:'FedEx', FIN:'Finnair', GEC:'Lufthansa Cargo', GFA:'Gulf Air', IBE:'Iberia', ICE:'Icelandair', ITY:'ITA Airways',
+  JAL:'Japan Airlines', KAL:'Korean Air', KLM:'KLM', KZR:'Air Astana', LOT:'LOT Polish Airlines', LZB:'Bulgaria Air',
+  MEA:'Middle East Airlines', MSR:'EgyptAir', NAX:'Norwegian', NOZ:'Norwegian', NSZ:'Norwegian', OMA:'Oman Air',
+  PGT:'Pegasus Airlines', QFA:'Qantas', QTR:'Qatar Airways', RJA:'Royal Jordanian', ROT:'TAROM', RYR:'Ryanair',
+  SAS:'SAS', SHT:'British Airways', SIA:'Singapore Airlines', SVA:'Saudia', SWR:'Swiss', SXS:'SunExpress',
+  TAP:'TAP Air Portugal', THY:'Turkish Airlines', TKJ:'AJet', TOM:'TUI Airways', TRA:'Transavia', TVF:'Transavia France',
+  UAE:'Emirates', UAL:'United Airlines', UPS:'UPS', VIR:'Virgin Atlantic', VLG:'Vueling', WMT:'Wizz Air Malta',
+  WZZ:'Wizz Air', WUK:'Wizz Air UK'
+};
+const EMERG = {'7500':'Hijack', '7600':'Radio failure', '7700':'Emergency'};
+const CARD = ['N','NE','E','SE','S','SW','W','NW'];
+const DEG = Math.PI / 180;
+
+/* ---------- State ---------- */
+const VIEW_DEFAULT = {site:'', units:'aero', trail:120, labels:true, rings:true, cov:true, apt:true, sweep:true, range:100,
+  online:true, map:'esri', mapAlpha:0.85, nav:true, tuner:'r820t'};
+const S = {
+  home: null,
+  ac: new Map(),
+  rate: [], rssiPeaks: [],
+  info: {aircraft:{}, routes:{}, airlines:{}, service:null},
+  nav: {navaids:[], airports:[], status:null, at:null}, navHits: [],
+  lastMsgs: null, lastNow: null, msgTotal: 0,
+  cov: DEMO ? null : loadJSON('adsb.coverage', null),
+  far: null,
+  selected: null,
+  sort: {k:'dist', dir:1},
+  view: Object.assign({}, VIEW_DEFAULT, DEMO ? {site:'Demo'} : loadJSON('adsb.view', {})),
+  status: null, server: true, feed: true,
+  formDirty: false,
+  hits: [], hoverHex: null,
+  rateHoverX: null, rssiHoverBin: null,
+};
+if (!S.cov || S.cov.length !== 36) S.cov = Array.from({length:36}, () => ({d:0}));
+if (!['esri', 'esri_nolabels', 'off'].includes(S.view.map)) S.view.map = 'esri';
+if (!TUNER_GAINS[S.view.tuner]) S.view.tuner = 'r820t';
+
+function loadJSON(k, d){ try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch(e){ return d; } }
+function saveView(){ if (!DEMO) localStorage.setItem('adsb.view', JSON.stringify(S.view)); }
+let covSaveT = 0;
+function saveCov(){ if (DEMO) return; const n = Date.now(); if (n - covSaveT > 5000){ covSaveT = n; localStorage.setItem('adsb.coverage', JSON.stringify(S.cov)); } }
+
+const $ = s => document.querySelector(s);
+const nf0 = new Intl.NumberFormat('en-US', {maximumFractionDigits:0});
+const nf1 = new Intl.NumberFormat('en-US', {minimumFractionDigits:1, maximumFractionDigits:1});
+const nf2 = new Intl.NumberFormat('en-US', {minimumFractionDigits:2, maximumFractionDigits:2});
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const minus = s => String(s).replace('-', '\u2212');
+
+/* ---------- Units ---------- */
+const metric = () => S.view.units === 'metric';
+const fmtAlt = ft => ft == null ? '–' : metric() ? nf0.format(Math.round(ft * 0.3048 / 10) * 10) + ' m' : nf0.format(Math.round(ft / 25) * 25) + ' ft';
+const fmtSpd = kt => kt == null ? '–' : metric() ? nf0.format(Math.round(kt * 1.852)) + ' km/h' : nf0.format(Math.round(kt)) + ' kt';
+const fmtDist = km => km == null ? '–' : metric() ? (km < 10 ? nf1.format(km) : nf0.format(km)) + ' km' : ((km/1.852) < 10 ? nf1.format(km/1.852) : nf0.format(km/1.852)) + ' NM';
+const fmtVr = fpm => fpm == null ? '–' : minus(metric() ? nf1.format(fpm * 0.00508) + ' m/s' : nf0.format(fpm) + ' ft/min');
+const fmtRssi = r => r == null ? '–' : minus(nf1.format(r)) + ' dBFS';
+const radarAlt = a => {
+  if (a.ground) return 'GND';
+  if (a.alt == null) return '';
+  const arrow = a.vr > 300 ? ' \u2191' : a.vr < -300 ? ' \u2193' : '';
+  return (metric() ? nf0.format(Math.round(a.alt * 0.3048 / 10) * 10) + ' m' : 'FL' + String(Math.round(a.alt / 100)).padStart(3, '0')) + arrow;
+};
+const cardinal = b => CARD[Math.round(b / 45) % 8];
+
+/* ---------- Geometry ---------- */
+function distBrg(lat1, lon1, lat2, lon2){
+  const p1 = lat1*DEG, p2 = lat2*DEG, dp = (lat2-lat1)*DEG, dl = (lon2-lon1)*DEG;
+  const h = Math.sin(dp/2)**2 + Math.cos(p1)*Math.cos(p2)*Math.sin(dl/2)**2;
+  const d = 2 * 6371 * Math.asin(Math.min(1, Math.sqrt(h)));
+  const y = Math.sin(dl)*Math.cos(p2), x = Math.cos(p1)*Math.sin(p2) - Math.sin(p1)*Math.cos(p2)*Math.cos(dl);
+  return {d, b: (Math.atan2(y, x) / DEG + 360) % 360};
+}
+function destPoint(lat, lon, km, brgDeg){
+  const r = km / 6371, b = brgDeg * DEG, p1 = lat * DEG, l1 = lon * DEG;
+  const p2 = Math.asin(Math.sin(p1) * Math.cos(r) + Math.cos(p1) * Math.sin(r) * Math.cos(b));
+  const l2 = l1 + Math.atan2(Math.sin(b) * Math.sin(r) * Math.cos(p1), Math.cos(r) - Math.sin(p1) * Math.sin(p2));
+  return {lat: p2 / DEG, lon: ((l2 / DEG + 540) % 360) - 180};
+}
+
+/* ---------- Aircraft info helpers ---------- */
+function airlineOf(a){
+  const m = /^([A-Z]{3})\d/.exec(a.flight || '');
+  if (m){
+    const r = S.info.routes[a.flight], ol = S.info.airlines[m[1]];
+    // Priority: hand-checked list > airline in this flight's route record > adsbdb airline record
+    const name = AIRLINES[m[1]] || (r && r.airline && r.airline.icao === m[1] && r.airline.name) || (ol && ol.name) || m[1];
+    return {code:m[1], name};
+  }
+  const inf = S.info.aircraft[a.hex];
+  if (inf && (inf.operatorIcao || inf.owner)){
+    const c = inf.operatorIcao || '?', ol = S.info.airlines[c];
+    return {code:c, name: AIRLINES[c] || (ol && ol.name) || inf.owner || c};
+  }
+  return {code:'?', name:'Unknown'};
+}
+const infoOf = a => S.info.aircraft[a.hex] || null;
+const routeOf = a => (a.flight && S.info.routes[a.flight]) || null;
+const apCode = p => p ? (p.iata || p.icao || '?') : '?';
+const routeShort = r => r && r.origin && r.dest ? apCode(r.origin) + ' \u2192 ' + apCode(r.dest) : '';
+const typeOf = a => { const i = infoOf(a); return i ? (i.type || '') : ''; };
+
+/* ---------- Server communication ---------- */
+async function getJSON(url){
+  const r = await fetch(url, {cache:'no-store'});
+  if (!r.ok) throw Object.assign(new Error('HTTP ' + r.status), {status:r.status});
+  return r.json();
+}
+async function post(url, body){
+  const r = await fetch(url, {method:'POST', headers:{'Content-Type':'application/json','X-ADSB-Panel':'1'}, body: JSON.stringify(body || {})});
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(new Error(j.error || ('HTTP ' + r.status)), {data:j});
+  return j;
+}
+
+/* ---------- Data loop ---------- */
+async function pollAircraft(){
+  if (DEMO){ ingest(Demo.tick()); renderBanner(); renderSide(); return; }
+  try {
+    const data = await getJSON('/data/aircraft.json');
+    S.feed = true; S.server = true;
+    ingest(data);
+  } catch(e){
+    S.feed = false;
+    if (!e.status) S.server = false;
+  }
+  renderBanner();
+  renderSide();
+}
+
+function ingest(data){
+  const now = Date.now();
+  const dnow = data.now || now / 1000;
+  if (typeof data.messages === 'number'){
+    if (S.lastMsgs != null && dnow > S.lastNow && data.messages >= S.lastMsgs){
+      S.rate.push({t: now, v: (data.messages - S.lastMsgs) / (dnow - S.lastNow)});
+    }
+    S.lastMsgs = data.messages; S.lastNow = dnow; S.msgTotal = data.messages;
+  }
+  S.rate = S.rate.filter(p => now - p.t <= 125000);
+
+  const seen = new Set();
+  for (const raw of data.aircraft || []){
+    if (!raw.hex) continue;
+    const hex = raw.hex.toUpperCase();
+    seen.add(hex);
+    const altRaw = raw.alt_baro ?? raw.altitude;
+    const a = S.ac.get(hex) || {hex, trail: []};
+    a.flight = (raw.flight || '').trim();
+    a.ground = altRaw === 'ground';
+    a.alt = typeof altRaw === 'number' ? altRaw : (a.ground ? 0 : null);
+    a.gs = raw.gs ?? raw.speed ?? null;
+    a.trk = raw.track ?? raw.true_heading ?? null;
+    a.vr = raw.baro_rate ?? raw.vert_rate ?? null;
+    a.squawk = raw.squawk || null;
+    a.rssi = typeof raw.rssi === 'number' ? raw.rssi : null;
+    a.seen = raw.seen ?? 0;
+    a.seenPos = raw.seen_pos ?? null;
+    a.msgs = raw.messages ?? null;
+    a.al = airlineOf(a);
+    if (typeof raw.lat === 'number' && typeof raw.lon === 'number'){
+      a.lat = raw.lat; a.lon = raw.lon;
+      const last = a.trail[a.trail.length - 1];
+      if (!last || last[0] !== a.lat || last[1] !== a.lon) a.trail.push([a.lat, a.lon, now]);
+    }
+    a.trail = a.trail.filter(p => now - p[2] <= 300000);
+    if (S.home && a.lat != null){
+      const g = distBrg(S.home.lat, S.home.lon, a.lat, a.lon);
+      a.dist = g.d; a.brg = g.b;
+      if (a.seenPos != null && a.seenPos < 5 && g.d < 450){
+        const i = Math.floor(g.b / 10) % 36;
+        if (g.d > (S.cov[i].d || 0)){ S.cov[i] = {d: g.d, cs: a.flight || a.hex, t: now}; saveCov(); }
+        if (!S.far || g.d > S.far.d) S.far = {d: g.d, cs: a.flight || a.hex, b: g.b};
+      }
+    } else { a.dist = null; a.brg = null; }
+    S.ac.set(hex, a);
+  }
+  for (const k of [...S.ac.keys()]) if (!seen.has(k)) S.ac.delete(k);
+  // Strongest signals of the last 5 minutes, for the gain advice
+  const fr = [...S.ac.values()].filter(a => a.rssi != null && a.seen < 5).map(a => a.rssi);
+  if (fr.length) S.rssiPeaks.push({t: now, v: Math.max(...fr)});
+  S.rssiPeaks = S.rssiPeaks.filter(p => now - p.t <= 300000);
+  if (S.selected && !S.ac.has(S.selected)) S.selected = null;
+}
+
+// Aircraft / route / airline info (offline database + optional adsbdb.com)
+async function pollLookup(){
+  if (DEMO) return;
+  const items = [...S.ac.values()].map(a => ({hex: a.hex, cs: a.flight || ''}));
+  if (!items.length) return;
+  try {
+    const r = await post('/api/lookup', {online: !!S.view.online, items});
+    Object.assign(S.info.aircraft, r.aircraft || {});
+    Object.assign(S.info.routes, r.routes || {});
+    Object.assign(S.info.airlines, r.airlines || {});
+    S.info.service = r.service || null;
+    for (const a of S.ac.values()) a.al = airlineOf(a);
+    renderService();
+  } catch(e){}
+}
+function renderService(){
+  const s = S.info.service, el = $('#svcInfo');
+  if (!el) return;
+  if (DEMO){ el.textContent = 'Demo mode: aircraft info is simulated.'; return; }
+  if (!s) return;
+  const parts = [];
+  parts.push(s.localLoading ? 'Offline database loading…' : s.localCount ? `Offline database: ${nf0.format(s.localCount)} aircraft` : 'Offline database not available yet');
+  parts.push(`cache: ${nf0.format(s.cacheSize)} entries`);
+  if (s.online) parts.push(s.pending ? `lookup queue: ${s.pending}` : 'queue empty');
+  el.textContent = parts.join(' · ') + (s.online && s.lastError ? ' · last error: ' + s.lastError : '');
+}
+
+// Airports and VOR/NDB beacons: requested again when the receiver moves or data is not ready yet
+async function pollNav(){
+  if (!S.home || DEMO) return;
+  const key = S.home.lat.toFixed(2) + ',' + S.home.lon.toFixed(2);
+  if (S.nav.status === 'ready' && S.nav.at === key) return;
+  try {
+    const d = await getJSON(`/api/navdata?lat=${S.home.lat}&lon=${S.home.lon}`);
+    S.nav = {navaids: d.navaids || [], airports: d.airports || [], status: d.status, at: key};
+  } catch(e){}
+}
+
+const homeFromConfig = () => {
+  const c = S.status && S.status.config;
+  if (!c || !c.homepos) return null;
+  const p = c.homepos.split(',').map(Number);
+  return p.length === 2 && isFinite(p[0]) && isFinite(p[1]) && !(p[0] === -1 && p[1] === -1) ? {lat:p[0], lon:p[1]} : null;
+};
+async function pollReceiver(){
+  if (DEMO) return;
+  let h = null;
+  try {
+    const r = await getJSON('/data/receiver.json');
+    if (typeof r.lat === 'number' && typeof r.lon === 'number' && !(r.lat === -1 && r.lon === -1) && !(r.lat === 0 && r.lon === 0)) h = {lat:r.lat, lon:r.lon};
+  } catch(e){}
+  S.home = h || homeFromConfig();
+}
+
+async function pollStatus(){
+  if (DEMO){ renderStatus(); renderBanner(); return; }
+  try {
+    S.status = await getJSON('/api/status');
+    S.server = true;
+  } catch(e){ S.server = false; S.status = null; }
+  renderStatus(); renderBanner();
+  if (!S.formDirty) fillForm();
+}
+
+/* ---------- Status pill and banner ---------- */
+function renderStatus(){
+  const el = $('#status'), ico = $('#statusIco'), tx = $('#statusText');
+  el.className = 'status';
+  if (DEMO){ el.classList.add('demo'); ico.textContent = '\u25CF'; tx.textContent = 'Demo · simulated aircraft'; return; }
+  if (!S.server){ el.classList.add('bad'); ico.textContent = '\u25A0'; tx.textContent = 'Panel server offline'; return; }
+  const st = S.status;
+  if (!st){ ico.textContent = '\u25CF'; tx.textContent = 'Connecting…'; return; }
+  if (st.running){
+    el.classList.add('ok'); ico.textContent = '\u25CF';
+    const g = st.config && st.config.gain ? ' · gain ' + nf1.format(+st.config.gain) + ' dB' : '';
+    tx.textContent = 'Receiver running' + g;
+  } else if (st.deviceBusy){
+    el.classList.add('bad'); ico.textContent = '\u25B2'; tx.textContent = 'Receiver could not start';
+  } else {
+    el.classList.add('warn'); ico.textContent = '\u25A0'; tx.textContent = 'Receiver stopped';
+  }
+}
+
+function renderBanner(){
+  const b = $('#banner'), t = $('#bannerText'), btn = $('#bannerBtn');
+  let msg = null, info = false, action = 'restart';
+  if (DEMO){
+    msg = '<b>Demo mode.</b> The aircraft, routes and signal levels are simulated. Start the panel with Start-ADSB-Radar.bat to use your receiver.';
+    info = true; action = null;
+  }
+  else if (!S.server){ msg = '<b>Cannot reach the panel server.</b> Run Start-ADSB-Radar.bat again.'; action = null; }
+  else if (S.status && !S.status.running && S.status.deviceBusy){ msg = '<b>The SDR dongle could not be opened.</b> Another program (SDR#, SDR++…) may be using it, or the WinUSB driver is not installed. Close the other program and try again.'; action = 'retry'; }
+  else if (S.status && !S.status.running){ msg = '<b>Receiver stopped.</b> No aircraft data is coming in.'; action = 'start'; }
+  else if (S.status && S.status.running && !S.feed){ msg = '<b>dump1090 is not providing data yet.</b> On the very first start it downloads its database first; restart if this does not clear within a minute.'; }
+  else if (S.status && S.status.running && !S.home && !(S.status.config && (S.status.config.location === 'yes'))){
+    msg = '<b>Set your receiver location.</b> Aircraft positions are decoded relative to it and the radar is centred on it.'; info = true; action = 'settings';
+  }
+  else if (S.status && S.status.running && !S.home){
+    msg = '<b>Waiting for the Windows location service.</b> If it is turned off, enter your coordinates in Settings instead.'; info = true; action = 'settings';
+  }
+  b.hidden = !msg; b.classList.toggle('info', info);
+  btn.hidden = !action;
+  btn.dataset.action = action || '';
+  btn.textContent = {restart:'Restart receiver', retry:'Try again', start:'Start receiver', settings:'Open settings'}[action] || '';
+  $('#layout').classList.toggle('with-banner', !!msg);
+  if (msg) t.innerHTML = msg;
+}
+
+/* ---------- Radar ---------- */
+const canvas = $('#radar'), ctx = canvas.getContext('2d');
+let R = {size:0, dpr:1};
+function sizeRadar(){
+  const w = $('#radarWrap');
+  const size = Math.max(200, Math.floor(Math.min(w.clientWidth, w.clientHeight)));
+  const dpr = window.devicePixelRatio || 1;
+  if (size === R.size && dpr === R.dpr) return;
+  R = {size, dpr};
+  canvas.style.width = canvas.style.height = size + 'px';
+  canvas.width = canvas.height = Math.round(size * dpr);
+}
+new ResizeObserver(sizeRadar).observe($('#radarWrap'));
+
+const PLANE = new Path2D('M0,-9 L1.6,-3 L8,1.5 L8,3 L1.6,1 L1.2,6 L3.5,8 L3.5,9 L0,8 L-3.5,9 L-3.5,8 L-1.2,6 L-1.6,1 L-8,3 L-8,1.5 L-1.6,-3 Z');
+
+/* Everything is drawn in Web Mercator so it lines up with the map tiles.
+   The scale is set so that 1 km = `scale` pixels at the receiver's latitude. */
+const mercX = lon => (lon + 180) / 360;
+const mercY = lat => { const s = Math.sin(lat * DEG); return 0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI); };
+const mapK = scale => scale * 40075.016686 * Math.cos(S.home.lat * DEG);   // pixels per world unit
+function project(lat, lon, cx, cy, scale){
+  const k = mapK(scale);
+  const x = cx + (mercX(lon) - mercX(S.home.lon)) * k, y = cy + (mercY(lat) - mercY(S.home.lat)) * k;
+  return {x, y, d: Math.hypot(x - cx, y - cy) / scale};
+}
+
+/* Dark map tiles (Esri World Dark Gray Canvas; no API key needed) */
+const ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/';
+const tileCache = new Map();
+function getTile(layer, z, x, y){
+  const key = `${layer}/${z}/${x}/${y}`;
+  let t = tileCache.get(key);
+  if (!t){
+    t = new Image();
+    t.decoding = 'async';
+    t.src = `${ESRI}${layer}/MapServer/tile/${z}/${y}/${x}`;
+    tileCache.set(key, t);
+    if (tileCache.size > 800) tileCache.delete(tileCache.keys().next().value);
+  }
+  return t.complete && t.naturalWidth ? t : null;
+}
+function drawMap(cx, cy, rad, scale){
+  const layers = S.view.map === 'esri_nolabels' ? ['World_Dark_Gray_Base'] : ['World_Dark_Gray_Base', 'World_Dark_Gray_Reference'];
+  const k = mapK(scale);
+  const z = Math.max(1, Math.min(16, Math.round(Math.log2(k / 256))));
+  const n = 2 ** z;
+  const wx0 = mercX(S.home.lon), wy0 = mercY(S.home.lat);
+  const tx0 = Math.floor((wx0 - rad / k) * n), tx1 = Math.floor((wx0 + rad / k) * n);
+  const ty0 = Math.max(0, Math.floor((wy0 - rad / k) * n)), ty1 = Math.min(n - 1, Math.floor((wy0 + rad / k) * n));
+  const px = t => cx + (t / n - wx0) * k, py = t => cy + (t / n - wy0) * k;
+  const tint = () => { ctx.save(); ctx.globalAlpha = 1; ctx.fillStyle = 'rgba(0,40,34,.25)'; ctx.fillRect(cx - rad, cy - rad, rad * 2, rad * 2); ctx.restore(); };
+  ctx.save();
+  ctx.globalAlpha = S.view.mapAlpha;
+  ctx.imageSmoothingQuality = 'high';
+  for (const layer of layers){
+    if (layer === 'World_Dark_Gray_Reference') tint();   // tint before labels so place names stay crisp
+    for (let ty = ty0; ty <= ty1; ty++){
+      for (let tx = tx0; tx <= tx1; tx++){
+        const img = getTile(layer, z, ((tx % n) + n) % n, ty);
+        if (!img) continue;
+        const x0 = Math.floor(px(tx)), y0 = Math.floor(py(ty));
+        ctx.drawImage(img, x0, y0, Math.ceil(px(tx + 1)) - x0, Math.ceil(py(ty + 1)) - y0);
+      }
+    }
+  }
+  ctx.restore();
+  if (layers.length === 1) tint();
+}
+
+/* Navigation data (OurAirports): VOR / DME / NDB / TACAN and airports */
+const NAV_SYM = t => /VOR/.test(t) ? 'vor' : /NDB/.test(t) ? 'ndb' : /TACAN/.test(t) ? 'tacan' : 'dme';
+function fmtFreq(nv){
+  if (!nv.freq || !isFinite(nv.freq)) return '';
+  return nv.freq >= 100000 ? nf2.format(nv.freq / 1000) + ' MHz' : nf0.format(nv.freq) + ' kHz';
+}
+function drawNavaid(nv, x, y){
+  const s = NAV_SYM(nv.type);
+  ctx.strokeStyle = '#9887ef'; ctx.fillStyle = '#9887ef'; ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  if (s === 'vor' || s === 'tacan'){
+    for (let i = 0; i < 6; i++){ const a = (i * 60 + 30) * DEG; const px = x + 6 * Math.cos(a), py = y + 6 * Math.sin(a); i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); }
+    ctx.closePath(); ctx.stroke();
+    ctx.beginPath(); ctx.arc(x, y, 1.5, 0, Math.PI * 2); ctx.fill();
+    if (/DME|VORTAC/.test(nv.type) || s === 'tacan'){ ctx.strokeRect(x - 7, y - 7, 14, 14); }
+  } else if (s === 'ndb'){
+    ctx.arc(x, y, 2.5, 0, Math.PI * 2); ctx.fill();
+    ctx.setLineDash([1.5, 2.5]); ctx.beginPath(); ctx.arc(x, y, 7, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+  } else {
+    ctx.strokeRect(x - 4, y - 4, 8, 8);
+  }
+}
+
+function drawRadar(ts){
+  requestAnimationFrame(drawRadar);
+  if (!R.size) return;
+  const {size, dpr} = R;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, size, size);
+  const cx = size / 2, cy = size / 2, rad = size / 2 - 26;
+  const rangeKm = S.view.range, scale = rad / rangeKm;
+  const v = S.view;
+
+  // Background
+  const bg = ctx.createRadialGradient(cx, cy, 0, cx, cy, rad);
+  bg.addColorStop(0, '#0f1a17'); bg.addColorStop(1, '#0b100f');
+  ctx.beginPath(); ctx.arc(cx, cy, rad, 0, Math.PI * 2); ctx.fillStyle = bg; ctx.fill();
+  ctx.strokeStyle = 'rgba(0,168,136,.45)'; ctx.lineWidth = 1; ctx.stroke();
+
+  // Bearing scale
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  for (let a = 0; a < 360; a += 5){
+    const long = a % 30 === 0, mid = a % 10 === 0;
+    const r1 = rad, r2 = rad - (long ? 9 : mid ? 6 : 3);
+    const s = Math.sin(a * DEG), c = Math.cos(a * DEG);
+    ctx.beginPath(); ctx.moveTo(cx + r1 * s, cy - r1 * c); ctx.lineTo(cx + r2 * s, cy - r2 * c);
+    ctx.strokeStyle = long ? 'rgba(0,168,136,.6)' : 'rgba(0,168,136,.3)'; ctx.stroke();
+    if (long){
+      const lbl = a % 90 === 0 ? ['N','E','S','W'][a / 90] : String(a);
+      ctx.fillStyle = a % 90 === 0 ? '#efefef' : '#9c9c9c';
+      ctx.font = (a % 90 === 0 ? '600 12px' : '10px') + ' system-ui,"Segoe UI",sans-serif';
+      ctx.fillText(lbl, cx + (rad + 13) * s, cy - (rad + 13) * c);
+    }
+  }
+
+  ctx.save();
+  ctx.beginPath(); ctx.arc(cx, cy, rad, 0, Math.PI * 2); ctx.clip();
+
+  // Map
+  if (S.home && v.map !== 'off') drawMap(cx, cy, rad, scale);
+
+  // Range rings
+  if (v.rings){
+    ctx.strokeStyle = 'rgba(0,168,136,.22)'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(cx - rad, cy); ctx.lineTo(cx + rad, cy); ctx.moveTo(cx, cy - rad); ctx.lineTo(cx, cy + rad); ctx.stroke();
+    ctx.font = '10px system-ui,"Segoe UI",sans-serif'; ctx.fillStyle = '#9c9c9c'; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
+    for (let i = 1; i <= 4; i++){
+      const r = rad * i / 4;
+      ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke();
+      if (i < 4) ctx.fillText(fmtDist(rangeKm * i / 4), cx + r * Math.sin(20 * DEG) + 3, cy - r * Math.cos(20 * DEG) - 1);
+    }
+  }
+
+  if (S.home){
+    // Coverage: farthest distance seen in each 10-degree direction (wedge + outer edge)
+    if (v.cov && S.cov.some(c => c.d > 0)){
+      const arcA = deg => (deg - 90) * DEG;   // north up, clockwise
+      ctx.fillStyle = 'rgba(51,140,237,.10)';
+      S.cov.forEach((c, i) => {
+        if (!c.d) return;
+        ctx.beginPath(); ctx.moveTo(cx, cy);
+        ctx.arc(cx, cy, c.d * scale, arcA(i * 10), arcA(i * 10 + 10));
+        ctx.closePath(); ctx.fill();
+      });
+      ctx.strokeStyle = '#338ced'; ctx.lineWidth = 2; ctx.lineJoin = ctx.lineCap = 'round';
+      S.cov.forEach((c, i) => {
+        if (!c.d) return;
+        ctx.beginPath(); ctx.arc(cx, cy, c.d * scale, arcA(i * 10), arcA(i * 10 + 10));
+        const n = S.cov[(i + 1) % 36];
+        if (n.d){
+          const b = (i * 10 + 10) * DEG;
+          ctx.lineTo(cx + n.d * scale * Math.sin(b), cy - n.d * scale * Math.cos(b));
+        }
+        ctx.stroke();
+      });
+    }
+
+    S.navHits = [];
+    const labelText = (t, x, y) => { ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(11,16,15,.85)'; ctx.strokeText(t, x, y); ctx.fillStyle = '#9c9c9c'; ctx.fillText(t, x, y); };
+    // Airports
+    if (v.apt){
+      ctx.font = '10px system-ui,"Segoe UI",sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+      for (const ap of S.nav.airports){
+        if (ap.size === 1 && rangeKm > 100) continue;
+        const p = project(ap.lat, ap.lon, cx, cy, scale);
+        if (p.d > rangeKm * 1.05) continue;
+        const sz = ap.size === 3 ? 8 : ap.size === 2 ? 6.5 : 4.5;
+        ctx.strokeStyle = ap.size === 1 ? 'rgba(156,156,156,.7)' : '#9c9c9c'; ctx.lineWidth = ap.size === 3 ? 2 : 1.5;
+        ctx.strokeRect(p.x - sz / 2, p.y - sz / 2, sz, sz);
+        const code = ap.iata || ap.icao || '';
+        if (code && (ap.size > 1 || rangeKm <= 50)) labelText(code, p.x + sz / 2 + 4, p.y);
+        S.navHits.push({x: p.x, y: p.y, html: `<b>${esc(code)}</b> ${ap.icao && ap.icao !== code ? '<span style="color:var(--text2)">' + esc(ap.icao) + '</span>' : ''}` +
+          row('Airport', esc(ap.name || '')) + (ap.city ? row('City', esc(ap.city)) : '') + row('Distance', fmtDist(distBrg(S.home.lat, S.home.lon, ap.lat, ap.lon).d))});
+      }
+    }
+    // Radio navigation beacons (VOR / DME / NDB / TACAN)
+    if (v.nav && S.nav.navaids.length){
+      ctx.font = '10px system-ui,"Segoe UI",sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      for (const nv of S.nav.navaids){
+        const p = project(nv.lat, nv.lon, cx, cy, scale);
+        if (p.d > rangeKm * 1.05) continue;
+        drawNavaid(nv, p.x, p.y);
+        if (rangeKm <= 150) labelText(nv.id, p.x + 9, p.y + 9);
+        S.navHits.push({x: p.x, y: p.y, html: `<b>${esc(nv.id)}</b> <span style="color:var(--text2)">${esc(nv.type)}</span>` +
+          row('Name', esc(nv.name || '')) + (fmtFreq(nv) ? row('Frequency', fmtFreq(nv)) : '') + row('Distance', fmtDist(distBrg(S.home.lat, S.home.lon, nv.lat, nv.lon).d))});
+      }
+    }
+  }
+
+  // Sweep (purely cosmetic: ADS-B has no rotating antenna)
+  let sweepA = null;
+  if (v.sweep){
+    sweepA = ((ts / 4000) % 1) * Math.PI * 2;
+    const steps = 36, spread = 0.9;
+    for (let k = 0; k < steps; k++){
+      const a1 = sweepA - spread * (k + 1) / steps, a0 = sweepA - spread * k / steps;
+      ctx.beginPath(); ctx.moveTo(cx, cy);
+      ctx.arc(cx, cy, rad, a0 - Math.PI / 2, a1 - Math.PI / 2, true);
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(0,168,136,' + (0.16 * (1 - k / steps)).toFixed(3) + ')';
+      ctx.fill();
+    }
+    ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + rad * Math.sin(sweepA), cy - rad * Math.cos(sweepA));
+    ctx.strokeStyle = 'rgba(0,168,136,.7)'; ctx.lineWidth = 1.5; ctx.stroke();
+  }
+
+  // Aircraft
+  S.hits = [];
+  let outside = 0;
+  if (S.home){
+    const now = Date.now(), trailMs = v.trail * 1000;
+    const list = [...S.ac.values()].filter(a => a.lat != null);
+    // Trails
+    if (v.trail > 0){
+      ctx.lineWidth = 1.5; ctx.lineJoin = ctx.lineCap = 'round';
+      for (const a of list){
+        const pts = a.trail.filter(p => now - p[2] <= trailMs);
+        if (pts.length < 2) continue;
+        ctx.beginPath();
+        pts.forEach((p, i) => { const q = project(p[0], p[1], cx, cy, scale); i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y); });
+        ctx.strokeStyle = a.hex === S.selected ? 'rgba(51,140,237,.8)' : 'rgba(239,239,239,.28)';
+        ctx.stroke();
+      }
+    }
+    // Symbols (selected aircraft drawn last, on top)
+    list.sort((a, b) => (a.hex === S.selected) - (b.hex === S.selected));
+    const labelBoxes = [{x0: cx - 8, y0: cy - 8, x1: cx + 8, y1: cy + 8}];
+    for (const a of list){
+      if (a.dist > rangeKm){ outside++; continue; }
+      const {x, y} = project(a.lat, a.lon, cx, cy, scale);
+      const stale = a.seenPos != null && a.seenPos > 15;
+      const sel = a.hex === S.selected, hov = a.hex === S.hoverHex;
+      const em = a.squawk && EMERG[a.squawk];
+      // Sweep "ping"
+      if (sweepA != null){
+        let diff = sweepA - a.brg * DEG; diff = ((diff % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+        if (diff < 0.6){
+          ctx.beginPath(); ctx.arc(x, y, 7 + diff * 14, 0, Math.PI * 2);
+          ctx.strokeStyle = 'rgba(0,168,136,' + (0.7 * (1 - diff / 0.6)).toFixed(3) + ')'; ctx.lineWidth = 1.5; ctx.stroke();
+        }
+      }
+      if (em){ ctx.beginPath(); ctx.arc(x, y, 14, 0, Math.PI * 2); ctx.strokeStyle = '#dc3c3d'; ctx.lineWidth = 2; ctx.stroke(); }
+      ctx.save();
+      ctx.translate(x, y); ctx.rotate((a.trk || 0) * DEG);
+      ctx.globalAlpha = stale ? 0.45 : 1;
+      ctx.lineWidth = 2; ctx.strokeStyle = '#0b100f'; ctx.stroke(PLANE);
+      ctx.fillStyle = sel ? '#338ced' : '#efefef'; ctx.fill(PLANE);
+      ctx.restore();
+      if (sel || hov){ ctx.beginPath(); ctx.arc(x, y, 12, 0, Math.PI * 2); ctx.strokeStyle = sel ? '#338ced' : 'rgba(239,239,239,.6)'; ctx.lineWidth = 1.5; ctx.stroke(); }
+      if (v.labels || sel || hov){
+        const tc = typeOf(a);
+        const l1 = a.flight || a.hex, l2 = em ? a.squawk + ' ' + EMERG[a.squawk] : [tc, radarAlt(a)].filter(Boolean).join('  ');
+        ctx.font = '600 11px system-ui,"Segoe UI",sans-serif';
+        let w = ctx.measureText(l1).width;
+        ctx.font = '10px system-ui,"Segoe UI",sans-serif';
+        if (l2) w = Math.max(w, ctx.measureText(l2).width);
+        const h = l2 ? 26 : 14;
+        // Avoid overlapping labels: try right, left, below, above
+        const cands = [[x + 11, y - 13], [x - 11 - w, y - 13], [x - w / 2, y + 12], [x - w / 2, y - 14 - h]];
+        let pos = null;
+        for (const [lx, ly] of cands){
+          const box = {x0: lx - 2, y0: ly - 2, x1: lx + w + 2, y1: ly + h + 2};
+          if (!labelBoxes.some(b => box.x0 < b.x1 && box.x1 > b.x0 && box.y0 < b.y1 && box.y1 > b.y0)){ pos = [lx, ly, box]; break; }
+        }
+        if (!pos && (sel || hov || em)) pos = [cands[0][0], cands[0][1], null];
+        if (pos){
+          const [lx, ly, box] = pos;
+          if (box) labelBoxes.push(box);
+          ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+          ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(11,16,15,.9)'; ctx.lineJoin = 'round';
+          ctx.globalAlpha = stale ? 0.55 : 1;
+          ctx.font = '600 11px system-ui,"Segoe UI",sans-serif';
+          ctx.strokeText(l1, lx, ly + 11); ctx.fillStyle = '#efefef'; ctx.fillText(l1, lx, ly + 11);
+          if (l2){
+            ctx.font = '10px system-ui,"Segoe UI",sans-serif';
+            ctx.strokeText(l2, lx, ly + 23); ctx.fillStyle = em ? '#eb6263' : '#9c9c9c'; ctx.fillText(l2, lx, ly + 23);
+          }
+          ctx.globalAlpha = 1;
+        }
+      }
+      S.hits.push({hex: a.hex, x, y});
+    }
+    // Receiver
+    ctx.beginPath(); ctx.arc(cx, cy, 4, 0, Math.PI * 2); ctx.fillStyle = '#efefef'; ctx.fill();
+    ctx.lineWidth = 2; ctx.strokeStyle = '#0b100f'; ctx.stroke();
+  } else {
+    ctx.fillStyle = '#9c9c9c'; ctx.font = '13px system-ui,"Segoe UI",sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText('Waiting for the receiver location…', cx, cy);
+  }
+  ctx.restore();
+  const o = $('#outside');
+  const txt = outside ? outside + ' aircraft beyond range' : '';
+  if (o.textContent !== txt) o.textContent = txt;
+}
+
+function hitTest(ev){
+  const r = canvas.getBoundingClientRect(), mx = ev.clientX - r.left, my = ev.clientY - r.top;
+  let best = null, bd = 16;
+  for (const h of S.hits){ const d = Math.hypot(h.x - mx, h.y - my); if (d < bd){ bd = d; best = h; } }
+  return best;
+}
+canvas.addEventListener('mousemove', ev => {
+  const h = hitTest(ev);
+  S.hoverHex = h ? h.hex : null;
+  canvas.style.cursor = h ? 'pointer' : 'crosshair';
+  if (h){ showTip(acTip(S.ac.get(h.hex)), ev.clientX, ev.clientY); return; }
+  // No aircraft under the cursor: try airports and beacons
+  const r = canvas.getBoundingClientRect(), mx = ev.clientX - r.left, my = ev.clientY - r.top;
+  let best = null, bd = 10;
+  for (const n of S.navHits || []){ const d = Math.hypot(n.x - mx, n.y - my); if (d < bd){ bd = d; best = n; } }
+  if (best) showTip(best.html, ev.clientX, ev.clientY); else hideTip();
+});
+canvas.addEventListener('mouseleave', () => { S.hoverHex = null; hideTip(); });
+canvas.addEventListener('click', ev => {
+  const h = hitTest(ev);
+  S.selected = h ? (S.selected === h.hex ? null : h.hex) : null;
+  renderSide();
+});
+canvas.addEventListener('wheel', ev => {
+  ev.preventDefault();
+  const list = rangeList();
+  let i = list.findIndex(km => Math.abs(km - S.view.range) < 0.5);
+  if (i < 0) i = 2;
+  setRange(list[Math.max(0, Math.min(list.length - 1, i + (ev.deltaY > 0 ? 1 : -1)))]);
+}, {passive:false});
+
+const rangeList = () => metric() ? RANGES_KM : RANGES_NM.map(nm => nm * 1.852);
+function setRange(km){ S.view.range = km; saveView(); renderRangeCtl(); }
+function snapRange(){
+  const list = rangeList();
+  S.view.range = list.reduce((b, km) => Math.abs(km - S.view.range) < Math.abs(b - S.view.range) ? km : b, list[2]);
+}
+function renderRangeCtl(){
+  $('#rangeCtl').innerHTML = rangeList().map((km, i) =>
+    `<button class="btn" type="button" data-r="${km}" aria-pressed="${Math.abs(km - S.view.range) < 0.5}">${metric() ? RANGES_KM[i] + ' km' : RANGES_NM[i] + ' NM'}</button>`).join('');
+}
+$('#rangeCtl').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setRange(+b.dataset.r); });
+
+/* ---------- Tooltip ---------- */
+const tip = $('#tip');
+function showTip(html, x, y){
+  tip.innerHTML = html; tip.hidden = false;
+  const w = tip.offsetWidth, h = tip.offsetHeight;
+  let left = x + 14, top = y + 14;
+  if (left + w > innerWidth - 8) left = x - w - 14;
+  if (top + h > innerHeight - 8) top = y - h - 14;
+  tip.style.left = Math.max(8, left) + 'px'; tip.style.top = Math.max(8, top) + 'px';
+}
+function hideTip(){ tip.hidden = true; }
+const row = (k, v) => `<div class="row"><span>${k}</span><span>${v}</span></div>`;
+function acTip(a){
+  if (!a) return '';
+  const inf = infoOf(a), r = routeOf(a);
+  return `<b>${esc(a.flight || a.hex)}</b> <span style="color:var(--text2)">${esc(a.al.name)}</span>` +
+    (inf && (inf.reg || inf.model) ? row('Aircraft', esc([inf.reg, inf.type || inf.model].filter(Boolean).join(' · '))) : '') +
+    (r ? row('Route', esc(routeShort(r))) : '') +
+    row('Altitude', fmtAlt(a.alt)) + row('Speed', fmtSpd(a.gs)) +
+    row('Distance', a.dist != null ? fmtDist(a.dist) + ' · ' + Math.round(a.brg) + '° ' + cardinal(a.brg) : '–') +
+    (a.squawk ? row('Squawk', a.squawk + (EMERG[a.squawk] ? ' · ' + EMERG[a.squawk] : '')) : '') +
+    row('Signal', fmtRssi(a.rssi));
+}
+
+/* ---------- Side panel ---------- */
+function renderSide(){
+  renderTiles(); renderDetail(); renderRate(); renderRssi(); renderAirlines(); renderTable();
+}
+
+function freshList(){ return [...S.ac.values()].filter(a => a.seen < 60); }
+
+function renderTiles(){
+  const list = freshList(), pos = list.filter(a => a.lat != null && a.seenPos < 60);
+  $('#tCount').textContent = S.feed ? nf0.format(list.length) : '–';
+  $('#tCountNote').textContent = S.feed ? nf0.format(pos.length) + ' with position' : 'no data';
+  const avg = S.rate.slice(-10);
+  const rate = avg.length ? avg.reduce((s, p) => s + p.v, 0) / avg.length : null;
+  $('#tRate').textContent = rate != null && S.feed ? nf0.format(rate) : '–';
+  $('#tRateNote').textContent = S.msgTotal ? nf0.format(S.msgTotal) + ' total' : '\u00a0';
+  $('#tFar').textContent = S.far ? fmtDist(S.far.d) : '–';
+  const covMax = S.cov.reduce((m, c) => c.d > m.d ? c : m, {d:0});
+  $('#tFarNote').textContent = S.far ? `${S.far.cs} · ${Math.round(S.far.b)}° ${cardinal(S.far.b)}` + (covMax.d > S.far.d + 0.5 ? ` · record ${fmtDist(covMax.d)}` : '')
+    : (covMax.d ? 'record ' + fmtDist(covMax.d) : '\u00a0');
+  const rs = list.filter(a => a.rssi != null && a.seen < 10).map(a => a.rssi);
+  const mx = rs.length ? Math.max(...rs) : null;
+  $('#tRssi').textContent = mx != null ? minus(nf1.format(mx)) : '–';
+  $('#tRssiNote').textContent = mx == null ? 'dBFS' : mx > -3 ? '\u25B2 dBFS · near overload' : 'dBFS · no overload';
+}
+
+function renderDetail(){
+  const el = $('#detail');
+  let a = S.selected ? S.ac.get(S.selected) : null, label = 'Selected';
+  if (!a){
+    a = freshList().filter(x => x.dist != null).sort((x, y) => x.dist - y.dist)[0];
+    label = 'Nearest';
+  }
+  if (!a){ el.innerHTML = '<h3>Aircraft details</h3><p class="empty">No aircraft with a known position yet. Click an aircraft on the radar or in the table.</p>'; return; }
+  const em = a.squawk && EMERG[a.squawk];
+  const cell = (k, v) => `<div><div class="k">${k}</div><div class="v">${v}</div></div>`;
+  const inf = infoOf(a) || {}, r = routeOf(a);
+  const model = [inf.manufacturer && inf.model && !inf.model.toLowerCase().startsWith(inf.manufacturer.toLowerCase()) ? inf.manufacturer : '', inf.model].filter(Boolean).join(' ');
+  const planeLine = [inf.reg, model || inf.type, inf.type && model ? '(' + inf.type + ')' : '', inf.owner && inf.owner !== a.al.name ? '· ' + inf.owner : ''].filter(Boolean).join(' ');
+  // Re-use the same <img> node so the photo does not flicker on every refresh
+  if (inf.thumb && (!S.photoNode || S.photoNode.dataset.src !== inf.thumb)){
+    const n = document.createElement('a');
+    n.className = 'photo'; n.target = '_blank'; n.rel = 'noopener'; n.title = 'Open the full photo';
+    n.href = inf.photo || inf.thumb; n.dataset.src = inf.thumb;
+    const img = document.createElement('img'); img.src = inf.thumb; img.alt = 'Photo of ' + (inf.reg || a.hex);
+    img.onerror = () => n.remove();
+    n.appendChild(img); S.photoNode = n;
+  }
+  const photo = inf.thumb ? '<span class="photo-slot"></span>' : '';
+  const destCountry = r && r.dest && r.dest.country && r.origin && r.dest.country !== r.origin.country ? ', ' + esc(r.dest.country) : '';
+  const routeHtml = r && r.origin && r.dest ? `<div class="route" title="Scheduled route from adsbdb.com; occasionally out of date">
+      <div class="ap"><div class="code">${esc(apCode(r.origin))}</div><div class="nm">${esc(r.origin.city || r.origin.name || '')}</div></div>
+      <div class="arrow" aria-hidden="true">\u2192</div>
+      <div class="ap"><div class="code">${esc(apCode(r.dest))}</div><div class="nm">${esc(r.dest.city || r.dest.name || '')}${destCountry}</div></div>
+    </div>` : '';
+  el.innerHTML =
+    `<div class="detail-top"><div class="detail-main">` +
+    `<div class="detail-head"><span class="tag">${label}</span><span class="cs">${esc(a.flight || a.hex)}</span><span class="al">${esc(a.al.name)}</span>` +
+    (em ? `<span class="emerg"><span class="ico">\u25B2</span>${a.squawk} · ${EMERG[a.squawk]}</span>` : '') + `</div>` +
+    (planeLine ? `<div class="plane-line">${esc(planeLine)}</div>` : '') +
+    routeHtml +
+    `</div>${photo}</div>` +
+    `<div class="detail-grid">` +
+      cell('Altitude', a.ground ? 'On ground' : fmtAlt(a.alt)) +
+      cell('Vertical rate', fmtVr(a.vr)) +
+      cell('Ground speed', fmtSpd(a.gs)) +
+      cell('Track', a.trk != null ? Math.round(a.trk) + '°' : '–') +
+      cell('Distance', a.dist != null ? fmtDist(a.dist) : '–') +
+      cell('Bearing', a.brg != null ? Math.round(a.brg) + '° ' + cardinal(a.brg) : '–') +
+      cell('Squawk', a.squawk || '–') +
+      cell('ICAO', a.hex) +
+      cell('Signal', fmtRssi(a.rssi)) +
+      cell('Messages', a.msgs != null ? nf0.format(a.msgs) : '–') +
+      cell('Last position', a.seenPos != null ? nf0.format(a.seenPos) + ' s ago' : '–') +
+      cell('Last message', nf0.format(a.seen) + ' s ago') +
+    `</div>` +
+    `<div class="detail-actions">` +
+      (S.selected ? `<button class="btn" type="button" id="unselect">Clear selection</button>` : '') +
+      `<a class="btn" href="https://globe.adsbexchange.com/?icao=${a.hex.toLowerCase()}" target="_blank" rel="noopener">Open in ADS-B Exchange</a>` +
+    `</div>`;
+  const slot = el.querySelector('.photo-slot'); if (slot && S.photoNode) slot.replaceWith(S.photoNode);
+  const u = $('#unselect'); if (u) u.onclick = () => { S.selected = null; renderSide(); };
+}
+
+/* SVG helpers */
+const NS = 'http://www.w3.org/2000/svg';
+function sv(tag, attrs, parent){ const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; }
+function svText(parent, x, y, txt, attrs){ const t = sv('text', Object.assign({x, y, fill:'#9c9c9c', 'font-size':11}, attrs || {}), parent); t.textContent = txt; return t; }
+function svgW(svg){ return Math.max(200, Math.round(svg.getBoundingClientRect().width)) || 360; }
+function niceMax(v){ const p = Math.pow(10, Math.floor(Math.log10(v))); for (const m of [1, 2, 2.5, 5, 10]) if (m * p >= v) return m * p; return 10 * p; }
+
+function renderRate(){
+  const svg = $('#rateChart'), W = svgW(svg), H = 140;
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.textContent = '';
+  const pl = 34, pr = 44, pt = 8, pb = 22, iw = W - pl - pr, ih = H - pt - pb;
+  const now = Date.now(), span = 120000;
+  const pts = S.rate.filter(p => now - p.t <= span);
+  const maxV = niceMax(Math.max(10, ...pts.map(p => p.v)));
+  const X = t => pl + iw * (1 - (now - t) / span), Y = v => pt + ih * (1 - v / maxV);
+  for (const v of [0, maxV / 2, maxV]){
+    sv('line', {x1:pl, x2:pl + iw, y1:Y(v), y2:Y(v), stroke: v === 0 ? '#474747' : '#303030', 'stroke-width':1}, svg);
+    svText(svg, pl - 6, Y(v) + 4, nf0.format(v), {'text-anchor':'end', class:'num'});
+  }
+  [['\u22122 min', pl, 'start'], ['\u22121 min', pl + iw / 2, 'middle'], ['now', pl + iw, 'end']].forEach(([t, x, an]) => svText(svg, x, H - 5, t, {'text-anchor':an}));
+  if (pts.length > 1){
+    const line = pts.map((p, i) => (i ? 'L' : 'M') + X(p.t).toFixed(1) + ',' + Y(p.v).toFixed(1)).join('');
+    sv('path', {d: line + `L${X(pts[pts.length-1].t).toFixed(1)},${Y(0)}L${X(pts[0].t).toFixed(1)},${Y(0)}Z`, fill:'rgba(51,140,237,.10)'}, svg);
+    sv('path', {d: line, fill:'none', stroke:'#338ced', 'stroke-width':2, 'stroke-linejoin':'round', 'stroke-linecap':'round'}, svg);
+    const e = pts[pts.length - 1];
+    sv('circle', {cx:X(e.t), cy:Y(e.v), r:4, fill:'#338ced', stroke:'#191919', 'stroke-width':2}, svg);
+    svText(svg, X(e.t) + 8, Y(e.v) + 4, nf0.format(e.v), {fill:'#efefef', class:'num'});
+  } else {
+    svText(svg, pl + iw / 2, pt + ih / 2, 'Collecting data…', {'text-anchor':'middle'});
+  }
+  if (S.rateHoverX != null && pts.length){
+    const t = now - (1 - (S.rateHoverX - pl) / iw) * span;
+    const p = pts.reduce((b, q) => Math.abs(q.t - t) < Math.abs(b.t - t) ? q : b);
+    sv('line', {x1:X(p.t), x2:X(p.t), y1:pt, y2:pt + ih, stroke:'#9c9c9c', 'stroke-width':1}, svg);
+    sv('circle', {cx:X(p.t), cy:Y(p.v), r:4, fill:'#338ced', stroke:'#191919', 'stroke-width':2}, svg);
+    S.rateHoverPt = p;
+  } else S.rateHoverPt = null;
+  svg.setAttribute('aria-label', 'Message rate, last 2 minutes' + (pts.length ? ', now ' + nf0.format(pts[pts.length-1].v) + ' messages per second' : ''));
+}
+$('#rateChart').addEventListener('mousemove', ev => {
+  const r = ev.currentTarget.getBoundingClientRect();
+  S.rateHoverX = ev.clientX - r.left;
+  renderRate();
+  const p = S.rateHoverPt;
+  if (p) showTip(`<b>${nf0.format(p.v)} messages/s</b>` + row('Time', nf0.format((Date.now() - p.t) / 1000) + ' s ago'), ev.clientX, ev.clientY);
+});
+$('#rateChart').addEventListener('mouseleave', () => { S.rateHoverX = null; hideTip(); renderRate(); });
+
+const RSSI_BINS = Array.from({length:10}, (_, i) => [-50 + i * 5, -45 + i * 5]);
+function renderRssi(){
+  const svg = $('#rssiChart'), W = svgW(svg), H = 140;
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.textContent = '';
+  const pl = 28, pr = 8, pt = 16, pb = 22, iw = W - pl - pr, ih = H - pt - pb;
+  const vals = freshList().filter(a => a.rssi != null && a.seen < 30).map(a => a.rssi);
+  const counts = RSSI_BINS.map(([lo, hi], i) => vals.filter(v => v >= lo && (v < hi || (i === RSSI_BINS.length - 1 && v <= hi))).length);
+  const maxC = Math.max(4, niceMax(Math.max(1, ...counts)));
+  const X = db => pl + iw * (db + 50) / 50, Y = c => pt + ih * (1 - c / maxC);
+  for (const c of [0, maxC / 2, maxC]){
+    sv('line', {x1:pl, x2:pl + iw, y1:Y(c), y2:Y(c), stroke: c === 0 ? '#474747' : '#303030', 'stroke-width':1}, svg);
+    if (c) svText(svg, pl - 6, Y(c) + 4, nf0.format(c), {'text-anchor':'end', class:'num'});
+  }
+  const slot = iw / RSSI_BINS.length, bw = Math.min(24, slot - 2);
+  S.rssiBars = [];
+  RSSI_BINS.forEach(([lo, hi], i) => {
+    const c = counts[i], x = pl + i * slot + (slot - bw) / 2;
+    S.rssiBars.push({x0: pl + i * slot, x1: pl + (i + 1) * slot, lo, hi, c});
+    if (!c) return;
+    const y = Y(c), h = Y(0) - y, r = Math.min(4, h);
+    sv('path', {d:`M${x},${Y(0)}V${y + r}Q${x},${y} ${x + r},${y}H${x + bw - r}Q${x + bw},${y} ${x + bw},${y + r}V${Y(0)}Z`,
+      fill:'#338ced', opacity: S.rssiHoverBin === i ? 1 : 0.9}, svg);
+    svText(svg, x + bw / 2, y - 4, String(c), {'text-anchor':'middle', fill:'#efefef', class:'num'});
+  });
+  for (const db of [-50, -40, -30, -20, -10, 0]) svText(svg, X(db), H - 5, minus(db), {'text-anchor': db === -50 ? 'start' : db === 0 ? 'end' : 'middle', class:'num'});
+  // Overload reference line
+  const xr = X(-3);
+  sv('line', {x1:xr, x2:xr, y1:pt - 6, y2:Y(0), stroke:'#9c9c9c', 'stroke-width':1.5, 'stroke-dasharray':'6 4'}, svg);
+  svText(svg, xr - 4, pt - 6, 'Overload \u22123', {'text-anchor':'end', 'font-size':10});
+  svg.setAttribute('aria-label', 'Signal strength distribution: ' + RSSI_BINS.map(([lo, hi], i) => `${lo} to ${hi} dBFS ${counts[i]} aircraft`).join(', '));
+  renderGainHint();
+}
+$('#rssiChart').addEventListener('mousemove', ev => {
+  const x = ev.clientX - ev.currentTarget.getBoundingClientRect().left;
+  const i = (S.rssiBars || []).findIndex(b => x >= b.x0 && x < b.x1);
+  if (i !== S.rssiHoverBin){ S.rssiHoverBin = i < 0 ? null : i; renderRssi(); }
+  if (i >= 0){ const b = S.rssiBars[i]; showTip(`<b>${minus(b.lo)} … ${minus(b.hi)} dBFS</b>` + row('Aircraft', b.c), ev.clientX, ev.clientY); } else hideTip();
+});
+$('#rssiChart').addEventListener('mouseleave', () => { S.rssiHoverBin = null; hideTip(); renderRssi(); });
+
+function gainAdvice(){
+  const G = gains();
+  const cur = S.status && S.status.config ? parseFloat(S.status.config.gain) : null;
+  const idx = cur != null && isFinite(cur) ? G.reduce((bi, g, i) => Math.abs(g - cur) < Math.abs(G[bi] - cur) ? i : bi, 0) : null;
+  // Looks at the last 5 minutes so a single strong aircraft does not flip the advice
+  const peaks = S.rssiPeaks, span = peaks.length ? (Date.now() - peaks[0].t) / 1000 : 0;
+  if (!peaks.length || span < 60) return {cls:'info', ico:'\u25CF', text:'Waiting for at least a minute of signal data before suggesting a gain.'};
+  const mx = Math.max(...peaks.map(p => p.v));
+  const hot = peaks.filter(p => p.v > -3).length / peaks.length;
+  const per = span >= 290 ? 'the last 5 min' : 'the last ' + Math.round(span / 60) + ' min';
+  if (hot > 0.2 && idx != null && idx > 0)
+    return {cls:'warn', ico:'\u25B2', text:`Signals often exceed −3 dBFS in ${per} (close to overload). Try ${nf1.format(G[idx - 1])} dB.`, suggest: G[idx - 1]};
+  if (mx < -20 && span >= 180 && idx != null && idx < G.length - 1)
+    return {cls:'info', ico:'\u25CF', text:`The strongest signal in ${per} was ${minus(nf1.format(mx))} dBFS. Signals are weak; you could try ${nf1.format(G[idx + 1])} dB.`, suggest: G[idx + 1]};
+  return {cls:'ok', ico:'\u2713', text:`Gain looks good (strongest signal in ${per}: ${minus(nf1.format(mx))} dBFS).`};
+}
+function renderGainHint(){
+  const g = gainAdvice();
+  const h = $('#gainHint'); h.className = 'hint ' + g.cls;
+  h.innerHTML = `<span class="ico">${g.ico}</span><span>${g.text}</span>`;
+  const h2 = $('#gainHint2');
+  h2.innerHTML = esc(g.text) + (g.suggest != null ? ` <a href="#" id="useSuggest">Use suggestion</a>` : '');
+  const us = $('#useSuggest');
+  if (us) us.onclick = e => { e.preventDefault(); setGainOption(g.suggest); $('#f-gain').value = g.suggest.toFixed(1); S.formDirty = true; };
+}
+
+function renderAirlines(){
+  const el = $('#airlines');
+  const groups = new Map();
+  for (const a of freshList()){
+    const k = a.al.code;
+    if (!groups.has(k)) groups.set(k, {name:a.al.name, code:k, list:[]});
+    groups.get(k).list.push(a.flight || a.hex);
+  }
+  let arr = [...groups.values()].sort((a, b) => b.list.length - a.list.length || a.name.localeCompare(b.name));
+  if (arr.length > 8){
+    const rest = arr.slice(7);
+    arr = arr.slice(0, 7).concat([{name:'Other', code:'', list: rest.flatMap(g => g.list), others: rest.length}]);
+  }
+  if (!arr.length){ el.innerHTML = '<p class="empty">No aircraft yet.</p>'; return; }
+  const max = Math.max(...arr.map(g => g.list.length));
+  el.innerHTML = arr.map((g, i) => `
+    <div class="bar-row" data-i="${i}">
+      <div class="name" title="${esc(g.name)}">${esc(g.name)}${g.code && g.code !== g.name && g.code !== '?' ? `<span class="code">${esc(g.code)}</span>` : ''}</div>
+      <div class="bar-track"><div class="bar-fill" style="width:calc(${(g.list.length / max * 100).toFixed(1)}% - 28px)"></div><span class="val">${g.list.length}</span></div>
+    </div>`).join('');
+  el._groups = arr;
+}
+$('#airlines').addEventListener('mousemove', ev => {
+  const r = ev.target.closest('.bar-row'), el = ev.currentTarget;
+  if (!r || !el._groups){ hideTip(); return; }
+  const g = el._groups[+r.dataset.i];
+  showTip(`<b>${esc(g.name)}</b>` + row('Aircraft', g.list.length) + (g.others ? row('Airlines', g.others) : '') +
+    `<div style="margin-top:4px;color:var(--text)">${g.list.map(esc).join(', ')}</div>`, ev.clientX, ev.clientY);
+});
+$('#airlines').addEventListener('mouseleave', hideTip);
+
+function renderTable(){
+  const tb = $('#acTable tbody');
+  const {k, dir} = S.sort;
+  const val = a => k === 'airline' ? a.al.name : k === 'flight' ? (a.flight || a.hex) : k === 'type' ? (typeOf(a) || null) : k === 'route' ? (routeShort(routeOf(a)) || null) : a[k];
+  const list = freshList().sort((a, b) => {
+    const x = val(a), y = val(b);
+    if (x == null && y == null) return 0; if (x == null) return 1; if (y == null) return -1;
+    return (typeof x === 'string' ? x.localeCompare(y) : x - y) * dir;
+  });
+  document.querySelectorAll('#acTable th').forEach(th => th.setAttribute('aria-sort', th.dataset.k === k ? (dir > 0 ? 'ascending' : 'descending') : 'none'));
+  if (!list.length){ tb.innerHTML = '<tr><td colspan="10" class="muted" style="text-align:left">No aircraft</td></tr>'; return; }
+  tb.innerHTML = list.map(a => {
+    const em = a.squawk && EMERG[a.squawk];
+    return `<tr data-hex="${a.hex}" class="${a.hex === S.selected ? 'sel' : ''} ${a.seen > 30 ? 'stale' : ''}" tabindex="0">
+      <td>${em ? '<span style="color:var(--crit)">\u25B2</span> ' : ''}${esc(a.flight || a.hex)}${a.flight ? '' : ' <span class="muted">(ICAO)</span>'}</td>
+      <td>${esc(typeOf(a)) || '<span class="muted">–</span>'}</td>
+      <td>${esc(routeShort(routeOf(a))) || '<span class="muted">–</span>'}</td>
+      <td>${esc(a.al.name)}</td>
+      <td>${a.ground ? 'On ground' : fmtAlt(a.alt)}</td>
+      <td>${fmtSpd(a.gs)}</td>
+      <td>${a.dist != null ? fmtDist(a.dist) : '<span class="muted">no position</span>'}</td>
+      <td>${a.brg != null ? Math.round(a.brg) + '° ' + cardinal(a.brg) : '–'}</td>
+      <td>${a.rssi != null ? minus(nf1.format(a.rssi)) : '–'}</td>
+      <td>${nf0.format(a.seen)} s</td></tr>`;
+  }).join('');
+}
+$('#acTable thead').addEventListener('click', e => {
+  const th = e.target.closest('th'); if (!th) return;
+  const k = th.dataset.k;
+  S.sort = S.sort.k === k ? {k, dir: -S.sort.dir} : {k, dir: k === 'rssi' ? -1 : 1};
+  renderTable();
+});
+function selectRow(e){
+  const tr = e.target.closest('tr[data-hex]'); if (!tr) return;
+  S.selected = S.selected === tr.dataset.hex ? null : tr.dataset.hex; renderSide();
+}
+$('#acTable tbody').addEventListener('click', selectRow);
+$('#acTable tbody').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' '){ e.preventDefault(); selectRow(e); } });
+
+/* ---------- Settings ---------- */
+function openDrawer(){ $('#drawer').hidden = false; $('#scrim').hidden = false; S.formDirty = false; fillForm(); fillView(); }
+function closeDrawer(){ $('#drawer').hidden = true; $('#scrim').hidden = true; }
+$('#openSettings').onclick = openDrawer;
+$('#closeSettings').onclick = closeDrawer;
+$('#scrim').onclick = closeDrawer;
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#drawer').hidden) closeDrawer(); });
+
+function setGainOption(cur){
+  const sel = $('#f-gain');
+  const opts = gains().slice();
+  if (cur != null && isFinite(cur) && !opts.some(g => Math.abs(g - cur) < 0.05)) opts.push(cur);
+  opts.sort((a, b) => a - b);
+  sel.innerHTML = opts.map(g => `<option value="${g.toFixed(1)}">${nf1.format(g)} dB</option>`).join('');
+}
+function fillForm(){
+  const c = S.status && S.status.config; if (!c) return;
+  const g = parseFloat(c.gain);
+  setGainOption(g);
+  $('#f-gain').value = isFinite(g) ? g.toFixed(1) : '40.2';
+  $('#f-agc').checked = c.agc === 'true';
+  $('#f-ppm').value = parseInt(c['rtlsdr-ppm'] || '0', 10);
+  $('#f-samplerate').value = c.samplerate === '2M' ? '2M' : '2.4M';
+  $('#f-cal').checked = c['rtlsdr-calibrate'] === 'true';
+  $('#f-biast').checked = c['bias-t'] === 'true';
+  $('#f-loc').checked = c.location === 'yes' || c.location === 'true';
+  const hp = (c.homepos || '').split(',');
+  $('#f-lat').value = hp[0] && hp[0] !== '-1' ? hp[0] : '';
+  $('#f-lon').value = hp[1] && hp[1] !== '-1' ? hp[1] : '';
+}
+function formValues(){
+  const lat = parseFloat($('#f-lat').value), lon = parseFloat($('#f-lon').value);
+  const v = {
+    'gain': $('#f-gain').value,
+    'agc': String($('#f-agc').checked),
+    'rtlsdr-ppm': String(parseInt($('#f-ppm').value || '0', 10)),
+    'samplerate': $('#f-samplerate').value,
+    'rtlsdr-calibrate': String($('#f-cal').checked),
+    'bias-t': String($('#f-biast').checked),
+    'location': $('#f-loc').checked ? 'yes' : 'no',
+  };
+  if (isFinite(lat) && isFinite(lon)) v.homepos = lat.toFixed(4) + ',' + lon.toFixed(4);
+  return v;
+}
+function changedValues(){
+  const c = (S.status && S.status.config) || {}, v = formValues(), out = {};
+  const same = (k, a, b) => {
+    if (a == null || b == null) return a === b;
+    if (k === 'gain') return Math.abs(parseFloat(a) - parseFloat(b)) < 0.05;
+    if (k === 'homepos'){ const p = a.split(',').map(Number), q = b.split(',').map(Number); return Math.abs(p[0]-q[0]) < 1e-4 && Math.abs(p[1]-q[1]) < 1e-4; }
+    if (k === 'location') return (a === 'yes' || a === 'true') === (b === 'yes' || b === 'true');
+    return String(a) === String(b);
+  };
+  for (const k in v) if (!same(k, v[k], c[k])) out[k] = v[k];
+  return out;
+}
+const FIELD_NAMES = {'gain':'Gain', 'agc':'Digital AGC', 'rtlsdr-ppm':'Frequency correction', 'samplerate':'Sample rate',
+  'rtlsdr-calibrate':'Sideband calibration', 'bias-t':'Bias-T', 'location':'Windows location', 'homepos':'Location'};
+function setMsg(cls, ico, text){ const m = $('#rxMsg'); m.className = 'msg ' + cls; m.innerHTML = `<span class="ico">${ico}</span><span>${text}</span>`; }
+
+$('#rxForm').addEventListener('input', e => { if (e.target.id !== 'v-tuner') S.formDirty = true; });
+$('#rxForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const ch = changedValues();
+  if (!Object.keys(ch).length){ setMsg('ok', '\u2713', 'Nothing to change.'); return; }
+  if (DEMO){ setMsg('ok', '\u2713', 'Demo mode: settings are not saved.'); return; }
+  if (ch['bias-t'] === 'true' && !confirm('Bias-T puts about 4.5 V on the antenna input. Only enable it if you use an external LNA or an active antenna. Continue?')) return;
+  const btn = $('#btnApply'); btn.disabled = true;
+  setMsg('busy', '\u25CF', 'Saving settings and restarting the receiver…');
+  try {
+    S.status = await post('/api/config', ch);
+    S.formDirty = false; fillForm(); renderStatus(); renderBanner();
+    const names = Object.keys(ch).map(k => FIELD_NAMES[k] || k).join(', ');
+    if (S.status.running) setMsg('ok', '\u2713', `Saved (${esc(names)}). The receiver is running with the new settings.`);
+    else setMsg('bad', '\u25B2', `Saved (${esc(names)}), but the receiver did not start.` + (S.status.deviceBusy ? ' Another program may be using the dongle.' : ''));
+    if (ch.homepos || ch.location){ S.home = null; S.nav.status = null; setTimeout(pollReceiver, 2500); }
+  } catch(err){
+    const d = err.data || {};
+    if (d.error === 'invalid') setMsg('bad', '\u25B2', `Invalid value: ${esc(FIELD_NAMES[d.field] || d.field)}.`);
+    else setMsg('bad', '\u25B2', 'Could not save settings: ' + esc(err.message));
+  } finally { btn.disabled = false; }
+});
+$('#btnRevert').onclick = () => { S.formDirty = false; fillForm(); setMsg('', '', ''); };
+$('#btnGeo').onclick = () => {
+  if (!navigator.geolocation){ setMsg('bad', '\u25B2', 'This browser cannot provide a location.'); return; }
+  setMsg('busy', '\u25CF', 'Getting location…');
+  navigator.geolocation.getCurrentPosition(p => {
+    $('#f-lat').value = p.coords.latitude.toFixed(4); $('#f-lon').value = p.coords.longitude.toFixed(4); S.formDirty = true;
+    setMsg('ok', '\u2713', `Location found (±${nf0.format(p.coords.accuracy)} m). Press "Apply and restart" to save it.`);
+  }, err => setMsg('bad', '\u25B2', 'Could not get the location: ' + esc(err.message)), {enableHighAccuracy:true, timeout:15000});
+};
+
+async function procAction(path, busyText){
+  if (DEMO){ setMsg('ok', '\u2713', 'Demo mode: there is no receiver to control.'); return; }
+  setMsg('busy', '\u25CF', busyText);
+  try {
+    S.status = await post(path); renderStatus(); renderBanner();
+    const ok = S.status.running || path === '/api/stop';
+    setMsg(ok ? 'ok' : 'bad', ok ? '\u2713' : '\u25B2',
+      path === '/api/stop' ? 'Receiver stopped. You can now use the dongle in another program.' : S.status.running ? 'Receiver running.' : 'The receiver could not start.' + (S.status.deviceBusy ? ' Another program may be using the dongle.' : ''));
+  } catch(e){ setMsg('bad', '\u25B2', 'Failed: ' + esc(e.message)); }
+}
+$('#btnRestart').onclick = () => procAction('/api/restart', 'Restarting the receiver…');
+$('#btnStop').onclick = () => procAction('/api/stop', 'Stopping the receiver…');
+$('#bannerBtn').onclick = async () => {
+  const action = $('#bannerBtn').dataset.action;
+  if (action === 'settings'){ openDrawer(); $('#f-lat').focus(); return; }
+  $('#bannerBtn').disabled = true;
+  try { S.status = await post(action === 'restart' ? '/api/restart' : '/api/start'); } catch(e){}
+  $('#bannerBtn').disabled = false; renderStatus(); renderBanner();
+};
+$('#btnShutdown').onclick = async () => {
+  if (DEMO){ alert('Demo mode: there is nothing to shut down. Just close this tab.'); return; }
+  if (!confirm('Shut down the panel and the receiver? You will need to run Start-ADSB-Radar.bat to start it again.')) return;
+  try { await post('/api/shutdown'); } catch(e){}
+  document.body.innerHTML = '<p style="padding:40px;color:#9c9c9c">The panel has been shut down. You can close this tab.</p>';
+};
+
+/* Display settings */
+function fillView(){
+  const v = S.view;
+  $('#v-site').value = v.site; $('#v-units').value = v.units; $('#v-trail').value = String(v.trail);
+  $('#v-labels').checked = v.labels; $('#v-rings').checked = v.rings; $('#v-cov').checked = v.cov; $('#v-apt').checked = v.apt; $('#v-sweep').checked = v.sweep;
+  $('#v-online').checked = v.online; renderService();
+  $('#v-nav').checked = v.nav; $('#v-map').value = v.map; $('#v-mapAlpha').value = String(v.mapAlpha);
+  $('#v-tuner').value = v.tuner;
+}
+function applyView(){
+  $('#siteName').textContent = S.view.site ? '· ' + S.view.site : '';
+  $('#attrib').hidden = S.view.map === 'off' && !S.view.nav && !S.view.apt;
+  $('#navKey').hidden = !S.view.nav;
+  document.title = 'ADS-B Radar' + (S.view.site ? ' · ' + S.view.site : '');
+  renderRangeCtl(); renderSide();
+}
+[['#v-site','site','value'],['#v-units','units','value'],['#v-trail','trail','num'],['#v-labels','labels','checked'],['#v-rings','rings','checked'],
+ ['#v-cov','cov','checked'],['#v-apt','apt','checked'],['#v-sweep','sweep','checked'],['#v-online','online','checked'],
+ ['#v-nav','nav','checked'],['#v-map','map','value'],['#v-mapAlpha','mapAlpha','num'],['#v-tuner','tuner','value']].forEach(([sel, key, kind]) => {
+  $(sel).addEventListener(sel === '#v-site' || sel === '#v-mapAlpha' ? 'input' : 'change', e => {
+    S.view[key] = kind === 'checked' ? e.target.checked : kind === 'num' ? +e.target.value : e.target.value;
+    if (key === 'units') snapRange();
+    if (key === 'tuner'){ const g = parseFloat($('#f-gain').value); setGainOption(g); $('#f-gain').value = isFinite(g) ? g.toFixed(1) : '40.2'; }
+    saveView(); applyView();
+  });
+});
+$('#btnCovReset').onclick = () => {
+  if (!confirm('Delete the recorded coverage outline?')) return;
+  S.cov = Array.from({length:36}, () => ({d:0})); S.far = null; localStorage.removeItem('adsb.coverage');
+};
+
+/* =====================================================================
+   Demo mode (?demo): simulated traffic around London Heathrow.
+   Lets people try the panel without an SDR. Nothing here is real data.
+   ===================================================================== */
+const Demo = (() => {
+  const HOME = {lat:51.4700, lon:-0.4543};
+  const AP = {
+    LHR:{iata:'LHR', icao:'EGLL', city:'London', country:'United Kingdom'}, LGW:{iata:'LGW', icao:'EGKK', city:'London', country:'United Kingdom'},
+    STN:{iata:'STN', icao:'EGSS', city:'London', country:'United Kingdom'}, EDI:{iata:'EDI', icao:'EGPH', city:'Edinburgh', country:'United Kingdom'},
+    JFK:{iata:'JFK', icao:'KJFK', city:'New York', country:'United States'}, DXB:{iata:'DXB', icao:'OMDB', city:'Dubai', country:'United Arab Emirates'},
+    FRA:{iata:'FRA', icao:'EDDF', city:'Frankfurt', country:'Germany'}, CDG:{iata:'CDG', icao:'LFPG', city:'Paris', country:'France'},
+    AMS:{iata:'AMS', icao:'EHAM', city:'Amsterdam', country:'Netherlands'}, DUB:{iata:'DUB', icao:'EIDW', city:'Dublin', country:'Ireland'},
+    MAD:{iata:'MAD', icao:'LEMD', city:'Madrid', country:'Spain'}, DOH:{iata:'DOH', icao:'OTHH', city:'Doha', country:'Qatar'},
+    TFS:{iata:'TFS', icao:'GCTS', city:'Tenerife', country:'Spain'}, IST:{iata:'IST', icao:'LTFM', city:'Istanbul', country:'Türkiye'},
+  };
+  // [callsign, hex, type, model, from, to, start km, start bearing, track, altitude ft, vertical rate, ground speed kt]
+  const F = [
+    ['BAW117', '400A1B', 'B77W', 'Boeing 777-300ER', 'LHR', 'JFK', 28, 275, 285, 14000, 2400, 340],
+    ['VIR3', '407A8C', 'A35K', 'Airbus A350-1000', 'LHR', 'JFK', 85, 288, 290, 31000, 0, 470],
+    ['UAE1', '896180', 'A388', 'Airbus A380-800', 'DXB', 'LHR', 60, 110, 290, 9000, -1500, 280],
+    ['DLH909', '3C6589', 'A321', 'Airbus A321-200', 'FRA', 'LHR', 75, 95, 275, 15000, -1800, 320],
+    ['AFR1281', '3965A1', 'A320', 'Airbus A320-200', 'CDG', 'LHR', 55, 140, 320, 11000, -1200, 290],
+    ['KLM1007', '484B1C', 'E190', 'Embraer E190', 'AMS', 'LHR', 90, 70, 250, 21000, -1600, 380],
+    ['EZY82QJ', '406B12', 'A20N', 'Airbus A320neo', 'LGW', 'AMS', 40, 120, 60, 18000, 2000, 360],
+    ['RYR4TK', '4D2242', 'B38M', 'Boeing 737 MAX 8', 'STN', 'DUB', 70, 30, 290, 26000, 1500, 420],
+    ['SHT8K', '400B5C', 'A319', 'Airbus A319-100', 'LHR', 'EDI', 22, 350, 345, 9000, 2200, 300],
+    ['TOM6WX', '406F2D', 'B789', 'Boeing 787-9', 'LGW', 'TFS', 50, 175, 210, 24000, 1800, 430],
+    ['QTR3', '06A0F1', 'A35K', 'Airbus A350-1000', 'DOH', 'LHR', 120, 130, 300, 34000, 0, 480],
+    ['EIN154', '4CA9C5', 'A20N', 'Airbus A320neo', 'DUB', 'LHR', 110, 300, 110, 30000, -900, 440],
+    ['IBE3171', '343192', 'A321', 'Airbus A321neo', 'MAD', 'LHR', 95, 200, 15, 25000, -1400, 410],
+    ['THY1979', '4BAA0C', 'A21N', 'Airbus A321neo', 'IST', 'LHR', 130, 105, 285, 36000, 0, 460],
+    ['', '43C6F2', '', '', '', '', 12, 220, 80, 2500, 0, 110],
+  ];
+  let planes = [], msgs = 120000, last = Date.now();
+  // Squawk codes are 4 octal digits; avoid the emergency codes in the demo
+  const demoSquawk = p => {
+    if (!p.cs) return '7000';
+    const s = (parseInt(p.hex, 16) % 4096).toString(8).padStart(4, '0');
+    return EMERG[s] ? '2000' : s;
+  };
+  const reset = (p, f) => {
+    const pos = destPoint(HOME.lat, HOME.lon, f[6], f[7]);
+    Object.assign(p, {cs:f[0], hex:f[1], lat:pos.lat, lon:pos.lon, trk:f[8], alt:f[9], vr:f[10], gs:f[11], msgs:Math.round(200 + Math.random() * 800)});
+  };
+  function init(){
+    S.home = {...HOME};
+    S.status = {running:true, deviceBusy:false, config:{gain:'40.2', agc:'false', 'rtlsdr-ppm':'0', samplerate:'2.4M', 'rtlsdr-calibrate':'false', 'bias-t':'false', location:'no', homepos:'51.4700,-0.4543'}};
+    planes = F.map(f => { const p = {f}; reset(p, f); return p; });
+    // A plausible (simulated) coverage outline so the demo does not start empty
+    S.cov = Array.from({length:36}, (_, i) => ({d: 175 + 55 * Math.sin(i / 36 * 4 * Math.PI) + 25 * Math.cos(i * 0.9), cs:'demo'}));
+    for (const f of F){
+      if (f[2]) S.info.aircraft[f[1]] = {type:f[2], model:f[3], reg:'(demo)'};
+      if (f[0] && f[4]) S.info.routes[f[0]] = {origin:AP[f[4]], dest:AP[f[5]]};
+    }
+    S.nav = {status:'ready', at:'demo',
+      airports:[
+        {iata:'LHR', icao:'EGLL', name:'London Heathrow', city:'London', size:3, lat:51.4700, lon:-0.4543},
+        {iata:'LGW', icao:'EGKK', name:'London Gatwick', city:'London', size:3, lat:51.1481, lon:-0.1903},
+        {iata:'STN', icao:'EGSS', name:'London Stansted', city:'London', size:3, lat:51.8850, lon:0.2350},
+        {iata:'LTN', icao:'EGGW', name:'London Luton', city:'Luton', size:3, lat:51.8747, lon:-0.3683},
+        {iata:'LCY', icao:'EGLC', name:'London City', city:'London', size:2, lat:51.5053, lon:0.0553},
+        {iata:'SOU', icao:'EGHI', name:'Southampton', city:'Southampton', size:2, lat:50.9503, lon:-1.3568},
+        {iata:'OXF', icao:'EGTK', name:'Oxford', city:'Kidlington', size:2, lat:51.8369, lon:-1.3200},
+      ],
+      navaids:[
+        {id:'BNN', name:'Bovingdon', type:'VOR-DME', freq:113750, lat:51.7261, lon:-0.5500},
+        {id:'LAM', name:'Lambourne', type:'VOR-DME', freq:115600, lat:51.6461, lon:0.1517},
+        {id:'OCK', name:'Ockham', type:'VOR-DME', freq:115300, lat:51.3050, lon:-0.4472},
+        {id:'BIG', name:'Biggin', type:'VOR-DME', freq:115100, lat:51.3311, lon:0.0350},
+        {id:'CPT', name:'Compton', type:'VOR-DME', freq:114350, lat:51.4922, lon:-1.2194},
+        {id:'DET', name:'Detling', type:'VOR-DME', freq:117300, lat:51.3040, lon:0.5972},
+      ]};
+  }
+  function tick(){
+    const now = Date.now(), dt = Math.min(5, (now - last) / 1000); last = now;
+    const out = [];
+    for (const p of planes){
+      const step = p.gs * 1.852 / 3600 * dt;
+      const n = destPoint(p.lat, p.lon, step, p.trk);
+      p.lat = n.lat; p.lon = n.lon;
+      p.alt = Math.max(1500, Math.min(39000, p.alt + p.vr / 60 * dt));
+      if (p.alt >= 39000 || p.alt <= 1500) p.vr = 0;
+      const d = distBrg(HOME.lat, HOME.lon, p.lat, p.lon).d;
+      if (d > 170) reset(p, p.f);
+      const rate = 3 + Math.random() * 4;
+      p.msgs += Math.round(rate * dt); msgs += Math.round(rate * dt);
+      const rssi = Math.max(-45, Math.min(-2.5, -4 - 20 * Math.log10(Math.max(d, 4) / 6) + (Math.random() - 0.5) * 2));
+      out.push({hex:p.hex, flight:p.cs, lat:p.lat, lon:p.lon, altitude:Math.round(p.alt), vert_rate:p.vr, track:p.trk, speed:p.gs,
+        squawk:p.squawk || (p.squawk = demoSquawk(p)),
+        messages:p.msgs, seen:Math.random() * 0.8, seen_pos:Math.random() * 1.5, rssi:Math.round(rssi * 10) / 10});
+    }
+    return {now: now / 1000, messages: msgs, aircraft: out};
+  }
+  return {init, tick};
+})();
+
+/* ---------- Start ---------- */
+function tickClock(){ $('#clock').textContent = new Date().toLocaleTimeString('en-GB'); }
+async function boot(){
+  if (DEMO){ Demo.init(); $('#dumpMap').hidden = true; }
+  snapRange();
+  applyView(); sizeRadar(); requestAnimationFrame(drawRadar);
+  tickClock(); setInterval(tickClock, 1000);
+  await pollStatus();
+  await pollReceiver();
+  await pollAircraft();
+  setInterval(pollAircraft, 1000);
+  setInterval(pollStatus, 3000);
+  setInterval(pollReceiver, 30000);
+  pollLookup(); setInterval(pollLookup, 4000);
+  pollNav(); setInterval(pollNav, 10000);
+  window.addEventListener('resize', () => renderSide());
+}
+boot();
+</script>
+</body>
+</html>

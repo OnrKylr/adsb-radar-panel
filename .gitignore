@@ -1,0 +1,14 @@
+# Downloaded by setup.ps1 (not part of this repository)
+/dump1090/
+
+# Runtime caches and logs
+/panel/cache/
+*.log
+*.bak
+*.tmp
+
+# OS / editor files
+Thumbs.db
+desktop.ini
+.DS_Store
+.vscode/
